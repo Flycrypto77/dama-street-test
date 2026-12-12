@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dama Street</title>
+<style>
+/* polices embarquées (Nunito et Permanent Marker, licence SIL OFL) : le jeu n'a besoin d'aucune connexion */
+@font-face{font-family:'Nunito';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/nunito-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'Nunito';font-style:normal;font-weight:800;font-display:swap;src:url(fonts/nunito-latin-800-normal.woff2) format('woff2')}
+@font-face{font-family:'Permanent Marker';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/permanent-marker-latin-400-normal.woff2) format('woff2')}
+</style>
+<style>
+/* Plan : jeu de trottoir. Bitume sombre, lignes à la craie, pions en cailloux. Un seul écran : joueurs, message, plateau, commandes. */
+:root{--asphalt:#1d2026;--asphalt2:#2a2e36;--chalk:#f1ecdf;--orange:#e8743b;--bleu:#4f7bff;--ok:#8df0b4;--warn:#ff7a8a;--muted:#a3aab6;--display:"Permanent Marker","Marker Felt","Chalkboard SE",cursive;--body:"Nunito",ui-rounded,system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--asphalt);color:var(--chalk);font-family:var(--body);font-weight:600;-webkit-tap-highlight-color:transparent;touch-action:manipulation;overscroll-behavior:none}
+button,select{font:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+<style>
+#app{height:100%;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:10px;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+h1{margin:0;font:400 17px/1.05 var(--display);text-align:center;transform:rotate(-3deg)}
+h1 small{display:block;margin-top:2px;font:800 10px/1 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#ffd75e;transform:rotate(3deg)}
+.chip{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:16px;border:2px solid #3a3f49;transition:background .2s,border-color .2s;min-width:0}
+.chip.right{flex-direction:row-reverse;text-align:right}
+.chip.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 20%,transparent)}
+.stone{width:20px;height:20px;border-radius:46% 54% 50% 50%/55% 45% 55% 45%;background:var(--c);flex:none}
+.who{display:flex;flex-direction:column;line-height:1.1;min-width:0}
+.who b{font-weight:800;font-size:15px}
+.who small{color:var(--muted);font-size:12px;white-space:nowrap}
+output{margin-left:auto;font:400 26px/1 var(--display);font-variant-numeric:tabular-nums}
+.chip.right output{margin-left:0;margin-right:auto}
+#msg{margin:0;text-align:center;min-height:40px;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:800}
+#msg.warn{color:var(--warn)}
+#clock{display:flex;align-items:center;gap:10px;margin:-4px 2px 0}
+#clockBox{flex:1;height:8px;border-radius:6px;background:#343944;overflow:hidden}
+#clockBar{display:block;height:100%;width:100%;background:var(--ok);border-radius:6px;transition:width .1s linear}
+#clock.low #clockBar{background:var(--warn)}
+#clock.low #clockT{color:var(--warn)}
+#clockT{font:400 18px/1 var(--display);min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
+#seats{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:-2px}
+.sd{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;padding:4px 9px;border-radius:12px;border:2px solid #3a3f49;color:var(--muted)}
+.sd i{width:9px;height:9px;border-radius:50%;background:#59606d}
+.sd.pend i{background:var(--chalk)}
+.sd.done{opacity:.6}.sd.done i{background:var(--ok)}
+.sd.you{border-color:var(--chalk);color:var(--chalk)}
+#msg.info{font-size:13px;font-weight:600;color:var(--muted);line-height:1.3}
+</style>
+<header class="top">
+  <div class="chip" id="chipO" style="--c:var(--orange)"><span class="stone"></span><span class="who"><b>Orange</b><small id="subO">Joueur 2</small></span><output id="nO">6</output></div>
+  <h1>Dama<br>Street<small id="modeTag" hidden>Spécial</small></h1>
+  <div class="chip right" id="chipB" style="--c:var(--bleu)"><span class="stone"></span><span class="who"><b>Bleu</b><small id="subB">Joueur 1</small></span><output id="nB">6</output></div>
+</header>
+<p id="msg" role="status" aria-live="polite"></p>
+<div id="clock" hidden><span id="clockBox"><i id="clockBar"></i></span><b id="clockT">15 s</b></div>
+<div id="seats" hidden></div>
+
+<style>
+main{flex:1;min-height:0;display:flex}
+#board{width:100%;height:100%;display:block}
+.piece .body{stroke-width:3}
+.orange .body{fill:var(--orange);stroke:#a84a1c}
+.bleu .body{fill:var(--bleu);stroke:#2a49b8}
+.piece .sh{fill:rgba(0,0,0,.45)}
+.piece .badgering{fill:none;stroke:#fff;stroke-opacity:.85;stroke-width:3}
+.piece .hl{fill:rgba(255,255,255,.14)}
+.promoted .body{stroke:#ffd75e;stroke-width:5}
+.orange{--glow:#ffb27a}
+.bleu{--glow:#a9bdff}
+.mine{fill:none;stroke:var(--chalk);stroke-width:2.5;opacity:.7}
+.puff{fill:none;stroke:var(--warn);stroke-width:calc(5px * var(--k,1));transform-box:fill-box;transform-origin:center;animation:puff .9s ease-out forwards}
+@keyframes puff{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.7);opacity:0}}
+.ring{fill:none;stroke:var(--c0);stroke-width:5}
+.orange .ring{--c0:var(--orange)}
+.bleu .ring{--c0:var(--bleu)}
+.promoted .ring{stroke:#ffd75e}
+.sh2{fill:rgba(0,0,0,.5)}
+.power .ring{filter:drop-shadow(0 0 5px var(--glow))}
+body[data-theme=cage]{background:#0b0d11}
+body[data-theme=stade]{background:#070b10}
+.power .body{filter:drop-shadow(0 0 6px var(--glow))}
+.aura{fill:none;stroke:var(--glow);stroke-width:3;transform-box:fill-box;transform-origin:center;animation:breathe 2.2s ease-in-out infinite}
+.glyph{fill:none;stroke:#fff;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.rolelabel{font:800 10px var(--body);fill:#fff;text-anchor:middle;paint-order:stroke;stroke:rgba(0,0,0,.6);stroke-width:2.5px;stroke-linejoin:round;pointer-events:none}
+.targetring{fill:rgba(255,47,91,.22);stroke:#ff2f5b;stroke-width:calc(6px * var(--k,1));paint-order:stroke;filter:drop-shadow(0 0 5px #000);transform-box:fill-box;transform-origin:center;animation:pulse 1.3s ease-in-out infinite;pointer-events:none}
+.shot{stroke:var(--warn);stroke-width:calc(5px * var(--k,1));stroke-linecap:round;stroke-dasharray:6 8;pointer-events:none}
+@keyframes breathe{0%,100%{transform:scale(.96);opacity:.85}50%{transform:scale(1.06);opacity:.35}}
+.crown{fill:#fff1b8;stroke:#4a3200;stroke-width:1.6;stroke-linejoin:round}
+.halo{display:none;fill:none;stroke:#f1ecdf;stroke-width:2.5;stroke-dasharray:5 6;transform-box:fill-box;transform-origin:center}
+.movable .halo{display:block;animation:spin 8s linear infinite}
+.sel .halo{display:block;stroke:#5ff0ff;stroke-dasharray:none;stroke-width:4;animation:none}
+.piece{transition:opacity .25s}
+.piece.dim{opacity:.3}
+.piece.fade{opacity:0}
+.hint{fill:#fff;stroke:#000;stroke-opacity:.6;stroke-width:3}
+.hintring{fill:rgba(190,255,40,.45);stroke:#d6ff3a;stroke-width:calc(6px * var(--k,1));filter:drop-shadow(0 0 5px #000);transform-box:fill-box;transform-origin:center;animation:pulse 1.3s ease-in-out infinite}
+.trail{fill:none;stroke:#f1ecdf;stroke-width:calc(3px * var(--k,1));stroke-dasharray:2 8;stroke-linecap:round;opacity:.45}
+/* Effets de prise : foudre des reines, épée de pirate du Joker */
+.bolt{pointer-events:none}
+.bolt polyline{fill:none;stroke-linejoin:round;stroke-linecap:round}
+.bolt .bg{stroke:var(--bz);stroke-width:calc(11px * var(--k,1));opacity:.55}
+.bolt .bc{stroke:#fff;stroke-width:calc(3.4px * var(--k,1))}
+.bolt.b{--bz:#a96bff}
+.bolt.w{--bz:#ffd86b}
+.zapflash{fill:var(--bz,#a96bff);transform-box:fill-box;transform-origin:center;animation:zapf .5s ease-out forwards}
+.zapflash.w{--bz:#ffe9a8}
+@keyframes zapf{0%{transform:scale(.4);opacity:.95}100%{transform:scale(1.9);opacity:0}}
+.piece.zap{animation:zapj .42s linear forwards}
+@keyframes zapj{0%{filter:brightness(3) saturate(0)}20%{filter:brightness(.4)}40%{filter:brightness(2.6) saturate(0)}60%{filter:brightness(.5)}80%{filter:brightness(2) saturate(0);opacity:1}100%{filter:brightness(1);opacity:0}}
+#board.shake{animation:shake .38s linear}
+@keyframes shake{0%,100%{transform:translate(0,0)}15%{transform:translate(-4px,1px)}35%{transform:translate(4px,-2px)}55%{transform:translate(-3px,-1px)}75%{transform:translate(3px,2px)}}
+.sword{pointer-events:none}
+.sword .blade{fill:#eef4fc;stroke:#6f7d93;stroke-width:1.3;stroke-linejoin:round}
+.sword .edge{fill:none;stroke:#fff;stroke-width:1.4;stroke-linecap:round;opacity:.9}
+.sword .gold{fill:#e5c157;stroke:#5a4410;stroke-width:1.2;stroke-linejoin:round}
+.sword .bow{fill:none;stroke:#e5c157;stroke-width:2.4;stroke-linecap:round}
+.sword .grip{fill:#4a2d17;stroke:#1e1209;stroke-width:1}
+.slash{fill:none;stroke:#fff;stroke-width:calc(5px * var(--k,1));stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:slashf .42s ease-out forwards;pointer-events:none}
+@keyframes slashf{0%{stroke-dashoffset:1;opacity:1}55%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+.bullet{stroke:#fff3b0;stroke-width:calc(4.5px * var(--k,1));stroke-linecap:round;pointer-events:none}
+.muzzle{fill:#ffe27a;transform-box:fill-box;transform-origin:center;animation:zapf .26s ease-out forwards;pointer-events:none}
+.boom{pointer-events:none}
+.boom .core{fill:#ffb347;transform-box:fill-box;transform-origin:center;animation:zapf .5s ease-out forwards}
+.boom .ring{fill:none;stroke:#ff6a2a;stroke-width:calc(7px * var(--k,1));transform-box:fill-box;transform-origin:center;animation:zapf .62s ease-out forwards}
+.spark{fill:#ffe9a8;transform-box:fill-box;transform-origin:center;animation:zapf .45s ease-out forwards}
+#stage3d{display:none;width:100%;height:100%;min-height:0}
+body.v3 #stage3d{display:block}
+body.v3 #board{display:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{transform:scale(.8);opacity:.9}50%{transform:scale(1.15);opacity:.35}}
+</style>
+<main><svg id="board" viewBox="0 0 376 524" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Plateau de jeu"></svg><div id="stage3d" role="img" aria-label="Plateau de jeu en 3D"></div></main>
+
+<style>
+/* tout le menu est dans un tiroir qui se déroule depuis le bas : à l’écran, il ne reste que le jeu */
+#menuBar{display:flex;justify-content:center;padding:4px 0 2px}
+#menuBtn{min-height:34px;padding:0 18px;border-radius:17px;border:2px solid #3a3f49;background:var(--asphalt2);color:var(--chalk);font-weight:800;font-size:13px;cursor:pointer;letter-spacing:.04em}
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s;z-index:29}
+#scrim.on{opacity:1;pointer-events:auto}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;flex-direction:column;gap:10px;max-height:68vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:10px 14px calc(16px + env(safe-area-inset-bottom));background:var(--asphalt);border-top:2px solid #3a3f49;border-radius:22px 22px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.5);transform:translateY(110%);visibility:hidden;transition:transform .26s ease,visibility 0s .26s;scrollbar-width:thin;scrollbar-color:#7b8494 transparent}
+.bar.open{transform:none;visibility:visible;transition:transform .26s ease}
+.bar .grab{align-self:center;width:44px;height:5px;border-radius:3px;background:#4a505c;flex:none}
+.bar h2{margin:0;font:700 12px/1 var(--body);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);flex:none}
+.mainrow,.opts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.btn,.sel select{min-height:44px;padding:0 14px;border-radius:13px;border:2px solid #3a3f49;background:var(--asphalt2);color:var(--chalk);font-weight:800;font-size:13px;cursor:pointer}
+.btn.primary{background:var(--chalk);color:#1b1d22;border-color:var(--chalk)}
+.btn:disabled{opacity:.4;cursor:default}
+</style>
+<div id="menuBar"><button id="menuBtn" type="button" aria-expanded="false" aria-controls="menu">☰ Menu</button></div>
+<div id="scrim"></div>
+<footer class="bar" id="menu" aria-label="Menu">
+<span class="grab"></span>
+<h2>Actions</h2>
+<div class="mainrow">
+  <button class="btn" id="bHome" type="button">Accueil</button>
+  <button class="btn primary" id="bNew" type="button">Nouvelle partie</button>
+  <button class="btn" id="bUndo" type="button">Annuler</button>
+  <button class="btn" id="bRules" type="button">Règles</button>
+  <button class="btn" id="bTeam" type="button">Personnages</button>
+  <button class="btn" id="bRoles" type="button" hidden>Pions</button>
+  <button class="btn" id="bView" type="button" hidden>Vue 3D</button>
+  <button class="btn" id="bRecenter" type="button" hidden>Recentrer</button>
+  <button class="btn" id="bFollow" type="button" aria-pressed="false" hidden>Vue pion : non</button>
+  <button class="btn" id="bSnd" type="button" hidden>Son : oui</button>
+</div>
+<h2>Réglages de la partie</h2>
+<div class="opts" id="opts">
+  <label class="sel"><select id="selFmt" aria-label="Format"><option value="1">1 contre 1</option><option value="2">2 contre 2</option></select></label>
+  <label class="sel" hidden><select id="selRule" aria-label="Type de partie"><option value="classic">Classique</option><option value="arena">Arène</option><option value="lab">Spécial</option><option value="noel">Noël</option></select></label>
+  <label class="sel"><select id="selMode" aria-label="Adversaire"><option value="2p">2 joueurs</option><option value="ai">Contre l’ordi</option></select></label>
+  <label class="sel" id="themeWrap" hidden><select id="selTheme" aria-label="Arène"><option value="cage" selected>Cage futuriste</option><option value="stade">Stade futuriste</option><option value="trottoir">Street</option><option value="noel">Village de Noël</option></select></label>
+  <label class="sel" id="queenWrap" hidden><select id="selQ2" aria-label="Ta reine"><option value="black_queen" selected>Reine noire : en bas</option><option value="white_queen">Reine blanche : en haut</option></select></label>
+  <label class="sel" id="backWrap"><select id="selBack" aria-label="Prise en arrière"><option value="1">Prise en arrière : oui</option><option value="0">Prise en arrière : non</option></select></label>
+  <label class="sel" id="clockWrap"><select id="selClock" aria-label="Chrono"><option value="0">Sans chrono</option><option value="1">Chrono 15 s</option></select></label>
+  <label class="sel" id="lvlWrap" hidden><select id="selLvl" aria-label="Niveau de l’ordinateur"><option value="facile">Facile</option><option value="moyen" selected>Moyen</option><option value="fort">Fort</option></select></label>
+</div>
+</footer>
+</div>
+
+<style>
+.crew h3{margin:14px 0 6px}
+.crew .slot{display:flex;align-items:center;gap:8px;margin:6px 0}
+.crew .slot>span{flex:none;width:64px;font-size:12px;color:var(--muted);font-weight:700}
+.crew .opts4{display:flex;flex-wrap:wrap;gap:4px;flex:1;min-width:0}
+.crew .ch{flex:0 0 calc(25% - 3px);min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;border-radius:12px;border:2px solid #3a3f49;background:var(--asphalt);color:var(--chalk);cursor:pointer;font:700 10px/1.1 var(--body)}
+.crew .ch img{width:36px;height:36px;object-fit:contain;border-radius:8px}
+.crew .ch[disabled]{cursor:not-allowed;opacity:.75}
+.crew .ch[aria-pressed="true"]{border-color:#5ff0ff;background:#12303a}
+.crew .note{font-size:12px;color:var(--muted)}
+.veil{position:fixed;inset:0;background:rgba(10,11,14,.72);display:grid;place-items:center;padding:16px;z-index:40}
+.card{background:var(--asphalt2);border:2px solid #444a56;border-radius:22px;padding:22px;max-width:420px;width:100%;max-height:100%;overflow:auto}
+.card h2{font:400 32px/1.1 var(--display);margin:0 0 8px}
+.card h3{font:800 15px/1.2 var(--body);margin:16px 0 4px;color:var(--ok)}
+.card p,.card li{line-height:1.45;margin:4px 0}
+.card ul{padding-left:20px;margin:4px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.roles{list-style:none;padding:0;margin:8px 0;display:flex;flex-direction:column;gap:10px}
+.role{display:flex;align-items:center;gap:12px}
+.role div{display:flex;flex-direction:column;line-height:1.3}
+.role span{color:var(--muted);font-size:14px}
+.gal{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.pc{display:flex;flex-direction:column;gap:2px;padding:0 0 10px;text-align:left;background:var(--asphalt);color:var(--chalk);border:2px solid #3a3f49;border-radius:16px;overflow:hidden;cursor:pointer;font:inherit}
+.pc[aria-pressed=true]{border-color:var(--ok)}
+.pc .pic{position:relative;display:block;aspect-ratio:3/4;background:#111}
+.pc img{width:100%;height:100%;object-fit:cover;display:block}
+.pc .st{position:absolute;left:8px;bottom:8px;font-style:normal;font-size:11px;font-weight:800;padding:3px 8px;border-radius:10px;background:rgba(0,0,0,.65)}
+.pc b,.pc em,.pc .sm{padding:0 10px}
+.pc b{margin-top:6px;font-size:15px}
+.pc em{font-style:normal;font-size:12px;color:var(--ok)}
+.pc .sm{font-size:12px;color:var(--muted);line-height:1.3;margin-top:2px}
+.pc .sm strong{color:var(--chalk)}
+/* Boutique */
+.hShopV{padding:0;display:block;overflow:hidden}
+.hShop{width:100%;max-width:560px;margin:0 auto;height:100%;display:flex;flex-direction:column;background:radial-gradient(120% 60% at 50% 0,#1d3a4a 0,#0f1f2c 60%,#0a141c 100%);color:var(--chalk)}
+.hShop header{flex:none;display:flex;align-items:center;gap:10px;padding:max(12px,env(safe-area-inset-top)) 14px 10px}
+.hShop h2{flex:1;margin:0;font:400 28px/1 var(--display)}
+.hShBack,.hColBtn{width:42px;height:42px;border-radius:50%;border:2px solid #3a3f49;background:#1b2330;display:grid;place-items:center;cursor:pointer;flex:none}
+.hShBack svg,.hColBtn svg{width:22px;height:22px;fill:none;stroke:var(--chalk);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.hShCoins{display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:22px;border:2px solid #3a3f49;background:#141b25;font:800 17px/1 var(--body)}
+.hDmB,.hDmI{display:inline-flex;align-items:center;justify-content:center;font-style:normal;font:800 10px/1 var(--body);letter-spacing:.03em;color:#2a1c00;padding:4px 5px;border-radius:6px;background:linear-gradient(#ffe48a,#e0a81c);box-shadow:inset 0 -2px 0 #0003}
+.hDmI{font-size:9px;padding:3px 4px;margin-left:4px}
+.hTabs{flex:none;display:flex;gap:8px;padding:0 14px 10px}
+.hTabs button{flex:1;min-height:40px;border-radius:12px;border:2px solid #3a3f49;background:#161d28;color:var(--muted);font:800 14px/1 var(--body);cursor:pointer}
+.hTabs button[aria-pressed=true]{background:linear-gradient(#b3202c,#7e1019);border-color:#ffd75e;color:#fff}
+.hShBody{flex:1;overflow-y:auto;padding:4px 14px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.hShBan{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px;border-radius:16px;background:linear-gradient(135deg,#b3202c,#6d0e17);border:2px solid #ffd75e}
+.hShBan::before{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,#fff 1.6px,transparent 2px),radial-gradient(circle,#fff9 1.2px,transparent 1.6px);background-size:46px 46px,31px 31px;animation:hSn 7s linear infinite;opacity:.55;pointer-events:none}
+@keyframes hSn{to{background-position:14px 92px,-9px 62px}}
+.hShBody>*{flex:none}
+.hShBan div{position:relative;display:flex;flex-direction:column;gap:4px}.hShBan b{font:800 17px/1 var(--body)}
+.hShBan span{font-weight:700;font-size:12px;color:#ffe9a0}
+.hShBan em{position:relative;font-style:normal;font:800 12px/1.2 var(--body);padding:7px 10px;border-radius:10px;background:#0006;color:#ffe9a0;text-align:right}
+.hShBan.off{background:#1b2330;border-color:#3a3f49}.hShBan.off::before{display:none}.hShBan.off span{color:var(--muted)}
+.hShGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.hShC,.hShPack,.hColC{display:flex;flex-direction:column;gap:3px;padding:0 0 10px;background:var(--asphalt);border:2px solid #3a3f49;border-radius:16px;overflow:hidden;cursor:pointer}
+.hShC.got{border-color:#2f7a4a}
+.hShC .pic,.hShPack .pic,.hColC .pic{position:relative;display:block;aspect-ratio:4/5;background:#111 center/cover}
+.hShC b,.hShC .sm,.hShC .hBuy,.hShC .hOwn{margin-left:10px;margin-right:10px}
+.hShC b{margin-top:6px;font-size:15px}
+.hShC .sm,.hShPack .sm{font-size:12px;color:var(--muted);line-height:1.3}
+.hShPack{flex-direction:row;padding:0;border-color:#ffd75e;cursor:default}
+.hShPack .pic{width:42%;aspect-ratio:auto;min-height:150px}
+.hShPack>div{flex:1;display:flex;flex-direction:column;gap:6px;padding:12px;justify-content:center}
+.hShPack b{font-size:18px}.hShPack .old{text-decoration:line-through}
+.hTag{position:absolute;left:8px;top:8px;font-style:normal;font-size:11px;font-weight:800;padding:4px 9px;border-radius:10px;background:#000a;color:var(--chalk)}
+.hTag.gold{background:#ffd75e;color:#3a2800}.hTag.red{background:#d42b3a;color:#fff}
+.hBuy{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:6px;padding:10px 12px;border:0;border-radius:12px;background:linear-gradient(#45dc84,#22b45e);color:#06210f;font:800 16px/1 var(--body);box-shadow:0 3px 0 #146b38;cursor:pointer}
+.hShPack .hBuy{margin:0}
+.hOwn{margin-top:6px;font:800 13px/1 var(--body);color:var(--muted);padding:9px 0}.hOwn.on{color:var(--ok)}
+.hShC.lock{opacity:.6;cursor:default}.hShC.lock .pic{display:grid;place-items:center}
+.hShC.lock svg,.hColC .pad{width:44px;height:44px;fill:none;stroke:#aab3c2;stroke-width:1.8;stroke-linecap:round}
+.hCol3{grid-template-columns:repeat(3,1fr)}
+.hColC{padding:0 0 8px;gap:4px}.hColC b{font-size:12px;text-align:center;padding:0 4px;line-height:1.2}
+.hColC .pic{aspect-ratio:3/4}
+.hColC.off .pic{filter:grayscale(1) brightness(.45)}.hColC.off .pad{position:absolute;left:50%;top:50%;margin:-22px 0 0 -22px}
+.hColH{display:flex;justify-content:space-between;font:800 15px/1 var(--body);margin-bottom:6px}.hColH span{color:var(--muted)}
+.hColBar{height:8px;border-radius:5px;background:#1b2330;margin-bottom:10px;overflow:hidden}.hColBar i{display:block;height:100%;background:linear-gradient(90deg,#45dc84,#ffd75e)}
+.hDmList{display:flex;flex-direction:column;gap:10px}
+.hDmP{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--asphalt);border:2px solid #3a3f49}
+.hDmBig{display:flex;align-items:center;gap:7px;width:104px;flex:none}.hDmBig b{font:800 20px/1 var(--body)}.hDmBig .hDmB{font-size:13px;padding:6px 7px}
+.hDmP .sm{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;font-size:12px;color:var(--muted);line-height:1.3}.hDmP .hTag{white-space:nowrap;font-size:10px;padding:3px 7px}
+.hMoney{margin:0;flex:none;min-width:78px;background:linear-gradient(#ffe48a,#e0a81c);box-shadow:0 3px 0 #8a5a06;color:#2a1c00}
+.hGrTop{display:flex;gap:14px;align-items:center;padding:14px;border-radius:16px;background:var(--asphalt);border:2px solid #ffd75e}
+.hGrTop>div{flex:1;display:flex;flex-direction:column;gap:6px}.hGrTop b{font:400 24px/1 var(--display)}.hGrTop span{font-size:13px;color:var(--muted)}
+.hXp.big{height:10px}
+.hGr{padding:10px 12px;border-radius:16px;background:var(--asphalt);border:2px solid #3a3f49}.hGr.cur{border-color:#ffd75e}.hGr.off{opacity:.62}
+.hGrH{display:flex;gap:12px;align-items:center;margin-bottom:6px}.hGrH div{display:flex;flex-direction:column;gap:3px}.hGrH b{font-size:16px}.hGrH span{font-size:12px;color:var(--muted)}
+.hGrL{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.hGrL li{display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.3}
+.hGrL i{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:800 11px/1 var(--body);font-style:normal;background:#252b36;color:var(--muted)}
+.hGrL li.got i{background:var(--ok);color:#06210f}.hGrL span{flex:1}.hGrL em{font-style:normal;font-size:11px;color:var(--muted)}
+.hNote{color:var(--muted);font-size:12px;line-height:1.4}
+.hDetV{z-index:45}
+.hDet{max-width:360px;max-height:92vh;overflow-y:auto;animation:hPop .22s ease-out}
+@keyframes hPop{from{transform:scale(.92);opacity:0}}
+.hDet .pic.big{position:relative;display:block;aspect-ratio:4/4.4;margin:-4px -4px 10px;border-radius:14px;background:#111 center/cover}
+.hDet h2{margin:0 0 6px}.hDl{margin:6px 0;font-size:14px;line-height:1.35}.hDl b{display:block;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.hDsub{color:var(--muted);font-size:13px;margin:8px 0}
+.hBuyL{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(#45dc84,#22b45e)!important;color:#06210f!important;border-color:#22b45e!important}
+.pc .st:empty{display:none}
+</style>
+<div class="veil" id="overlay" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="ovTitle">
+    <h2 id="ovTitle"></h2>
+    <p id="ovWhy"></p>
+    <div class="row"><button class="btn primary" id="ovAgain" type="button">Rejouer</button><button class="btn" id="ovClose" type="button">Voir le plateau</button></div>
+  </div>
+</div>
+<div class="veil" id="team" hidden>
+  <div class="card crew" role="dialog" aria-modal="true" aria-labelledby="tmTitle">
+    <h2 id="tmTitle">Tes personnages</h2>
+    <p class="note" id="tmNote">Compose ton équipe : choisis les 3 personnages de ta ligne 1, au fond de ton camp. La ligne 2 est formée de 3 soldats.</p>
+    <div id="tmBody"></div>
+    <div class="row"><button class="btn primary" id="tmGo" type="button">Jouer avec ce choix</button><button class="btn" id="tmPlain" type="button" hidden>Galets simples</button><button class="btn" id="tmClose" type="button">Fermer</button></div>
+  </div>
+</div>
+<div class="veil" id="roles" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="roTitle">
+    <h2 id="roTitle">Les pions</h2>
+    <p id="roIntro">Tous les jetons avancent d’un point ou vont de côté, et prennent en sautant par-dessus un adversaire. Chacun a en plus son pouvoir, reconnaissable à son image ou à son symbole et à son nom écrit dessus. Au premier coup les pions sont endormis : leurs pouvoirs s’éveillent ensuite. Touche une carte pour voir le pion éveillé.</p>
+    <div class="gal" id="rolesGal"></div>
+    <ul class="roles" id="rolesList"></ul>
+    <div class="row"><button class="btn primary" id="roClose" type="button">Compris</button></div>
+  </div>
+</div>
+<div class="veil" id="rules" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="rlTitle">
+    <h2 id="rlTitle">Règles</h2>
+    <h3>Plateau</h3>
+    <p>15 points, 6 jetons par joueur. Les 3 points du milieu sont libres au départ. On ne joue que sur les points, en suivant les lignes. Orange commence.</p>
+    <h3>Partie classique</h3>
+    <ul>
+      <li>Un pion avance d’un point, tout droit ou en diagonale, ou il va de côté. Il ne recule pas, sauf pour prendre (option « Prise en arrière » du menu : tu peux l’interdire).</li>
+      <li>Prise : on saute par-dessus un jeton adverse collé au sien, vers un point libre juste derrière, dans toutes les directions. Elle est obligatoire. On enchaîne et on peut tourner sur un croisement.</li>
+      <li>Un pion qui s’arrête au fond du camp adverse devient dame. Elle se déplace et prend dans toutes les directions, sur toute la longueur d’une ligne.</li>
+    </ul>
+    <h3>2 contre 2</h3>
+<ul>
+  <li>Deux plateaux collés côte à côte. Chaque joueur a son plateau et ses 6 jetons. Les rangées traversent tous les plateaux : on peut passer ou prendre d’un plateau à l’autre sur une rangée. Les diagonales restent sur leur plateau.</li>
+  <li>Une équipe joue à la fois : ses joueurs bougent en même temps, un seul coup chacun, chacun a 15 secondes. Ensuite c’est au tour de toute l’équipe adverse.</li>
+  <li>Deux coéquipiers qui visent la même case : le plus rapide la prend, l’autre doit jouer autre chose.</li>
+  <li>Temps écoulé ou joueur bloqué : un de ses pions est soufflé, retiré du plateau. Le pion qui devait prendre, sinon le plus avancé.</li>
+  <li>Tu joues le plateau de gauche, côté Orange, repéré par l’anneau clair autour de tes jetons. L’ordinateur joue tes coéquipiers et l’équipe Bleu.</li>
+  <li>Gagne l’équipe qui a mangé ou soufflé tous les jetons adverses.</li>
+</ul>
+<h3>Décors</h3>
+<p>Dans les modes Arène et Spécial, tu choisis le décor : cage futuriste, stade futuriste ou Street (la rue de quartier). Le décor ne change pas les règles.</p>
+<h3>Mode Arène</h3>
+<p>Exactement les mêmes règles que la partie classique : déplacements, prise par saut obligatoire, enchaînements, dame. Seul l’habillage change : décors, public, personnages qui parlent. Les pions sont des personnages (Sniper, Assassin, Joker, fantassins) et la dame prend l’apparence de la Reine noire ou blanche, mais tous se déplacent et prennent comme un pion classique. Chaque personnage a seulement sa propre animation de prise.</p>
+<h3>Mode Spécial</h3>
+    <p>Le mode avec pions à pouvoir. Les jetons avancent d’un point, ou vont de côté, et prennent par saut simple. La couleur de la Reine fait le camp : Reine blanche en haut (Bleu), Reine noire en bas (Orange). Contre l’ordinateur, tu choisis ta Reine, donc ton camp. Elle ne démarre pas sur le plateau, mais tout jeton qui s’arrête au fond du camp adverse, quel que soit son rôle, devient la Reine de son camp. Chaque jeton a son pouvoir, avec son nom écrit dessus. Le bouton Pions donne la liste, et toucher un jeton affiche son pouvoir. Les pouvoirs sont coupés pendant le premier coup de chaque camp : les pions sont endormis, puis ils s’éveillent. Voici les rôles écrits :</p>
+    <ul>
+      <li>Soldat : le pion de base, sans pouvoir. Il avance d’un point ou va de côté, et prend par saut.</li>
+      <li>Sniper : capture un jeton adverse à 2 ou 3 points sur une ligne dégagée, sans bouger.</li>
+      <li>Assassin : passe par-dessus les jetons adverses et peut prendre un jeton adverse placé jusqu’à 2 points. Ses alliés le bloquent.</li>
+      <li>Reine blanche (par promotion) : glisse dans toutes les directions. Les alliés collés à elle ne peuvent pas être pris, ni par saut ni par tir. Elle-même reste vulnérable.</li>
+      <li>Reine noire (par promotion) : vole dans toutes les directions et prend de loin, comme une dame, sur une ligne dégagée. Ses prises sont des coups de foudre.</li>
+      <li>Joker : avance en zigzag et prend à l’épée de pirate. Il lance aussi une dynamite sur un jeton adverse placé exactement à 2 points sur une ligne, par-dessus ce qui est entre les deux : le jeton disparaît et le Joker ne bouge pas.</li>
+      <li>Cowboy (hors départ pour l’instant) : tire de ses deux pistolets, sans bouger, sur un ou deux jetons adverses collés à lui. Avec deux cibles, touche l’une puis l’autre.</li>
+    </ul>
+    <h3>Mort subite</h3>
+    <p>Tu gagnes quand l’adversaire n’a plus de jeton (en 1 contre 1, ou ne peut plus bouger). Nulle après 50 tours sans prise ou si la même position revient 3 fois. En 1 contre 1, le chrono de 15 secondes est facultatif.</p>
+    <div class="row"><button class="btn primary" id="rlClose" type="button">Compris</button></div>
+  </div>
+</div>
+
+<style>
+/* ===== Écran d'accueil : tout est rangé dans des compartiments (profil, pièces, cartes, barre du bas) ===== */
+#home{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;gap:12px;max-width:560px;margin:0 auto;padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));background:radial-gradient(120% 70% at 50% 0,#2b3140 0,#171a20 60%,#101216 100%);overflow:hidden}
+.hTop{display:flex;align-items:center;gap:8px;flex:none}
+.hProf{display:flex;align-items:center;gap:8px;min-width:0;flex:1;max-width:210px;padding:5px 10px 5px 5px;border-radius:26px;border:2px solid #3a3f49;background:rgba(20,22,27,.75);color:var(--chalk);cursor:pointer;text-align:left}
+.hAv{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font:400 18px/1 var(--display);background:linear-gradient(145deg,#ff9a5c,#e0621f);color:#fff;border:2px solid #fff3}
+.hWho{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.hWho b{font-size:13px;font-weight:800;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hXp{display:block;height:7px;border-radius:5px;background:#343944;overflow:hidden}
+.hXp u{display:block;height:100%;width:0;border-radius:5px;background:linear-gradient(90deg,#ffb347,#ffe27a);transition:width .4s}
+.hLvl{flex:none;width:32px;height:32px;display:grid;place-items:center}
+.hCoins{display:flex;align-items:center;gap:6px;margin-left:auto;padding:4px 4px 4px 10px;border-radius:22px;border:2px solid #3a3f49;background:rgba(20,22,27,.75)}
+.hCoins b{font:800 15px/1 var(--body);font-variant-numeric:tabular-nums}
+.coin{width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3b0,#f5b72a 55%,#b47a06);border:2px solid #7a5200;box-shadow:inset 0 0 0 2px #ffe27a66}
+.hCoins button{width:28px;height:28px;border-radius:50%;border:0;background:linear-gradient(#4be38a,#1fae5a);color:#fff;font:800 20px/1 var(--body);cursor:pointer}
+.hIcon{flex:none;width:42px;height:42px;display:grid;place-items:center;border-radius:50%;border:2px solid #3a3f49;background:rgba(20,22,27,.75);color:var(--chalk);cursor:pointer}
+.hIcon svg,.hBar svg,.hOpt svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hLogo{flex:none;align-self:center;display:flex;gap:7px;padding:6px 18px 5px;border-radius:16px;border:2px solid #3a3f49;background:rgba(20,22,27,.75);font:400 21px/1 var(--display);color:var(--chalk);transform:rotate(-2deg)}
+.hLogo span+span{color:#ffd75e}
+.hCar{flex:1;min-height:0;display:flex;gap:14px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;padding:8px 0 12px;margin:0 -14px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.hCar::-webkit-scrollbar{display:none}
+.hCard{position:relative;flex:none;width:min(72vw,300px);max-height:520px;align-self:center;height:100%;scroll-snap-align:center;border-radius:22px;overflow:hidden;border:3px solid #3f4552;background:#14161b var(--bg) center/cover no-repeat;display:flex;flex-direction:column;justify-content:flex-end;padding:12px;box-shadow:0 10px 26px #0008;transition:transform .25s,border-color .25s,opacity .25s;transform:scale(.93);opacity:.8}
+.hCard.on{transform:none;opacity:1;border-color:#ffd75e}
+.hCard::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0000 55%,#000c 100%);pointer-events:none}
+.hCard>*{position:relative;z-index:1}
+.hCard h2{margin:0 0 10px;font:400 32px/1 var(--display);color:#fff;text-shadow:0 3px 0 #0009,0 0 14px #000a;text-align:center}
+.hAct{display:flex;gap:8px}
+.hPlay{flex:1;min-height:48px;border:0;border-radius:14px;background:linear-gradient(#4be38a,#1fae5a);color:#fff;font:400 22px/1 var(--display);letter-spacing:.04em;cursor:pointer;box-shadow:0 4px 0 #0d6b35,0 8px 14px #0006;text-shadow:0 2px 0 #0005}
+.hPlay:active{transform:translateY(2px);box-shadow:0 2px 0 #0d6b35}
+.hOpt{flex:none;width:48px;min-height:48px;display:grid;place-items:center;border-radius:14px;border:2px solid #ffffff55;background:#10131aaa;color:#fff;cursor:pointer}
+.hTag{position:absolute;z-index:2;top:12px;left:12px;font:800 11px/1 var(--body);letter-spacing:.1em;text-transform:uppercase;padding:5px 9px;border-radius:10px;background:#ffd75e;color:#2b1c00}
+.hCard.lock .hPlay{background:linear-gradient(#6b7280,#4b5160);box-shadow:0 4px 0 #2c303a}
+.hDots{display:flex;justify-content:center;gap:7px;flex:none;margin-top:-6px}
+.hDots i{width:8px;height:8px;border-radius:50%;background:#4a505c;transition:.2s}
+.hDots i.on{background:#ffd75e;width:22px;border-radius:5px}
+
+/* Décor de fête (Noël) : neige, guirlande, boules, couleurs rouge et vert */
+#hSnow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
+.hGar{display:none;position:absolute;left:0;right:0;top:0;height:64px;z-index:2;pointer-events:none}
+.hGar svg{width:100%;height:40px;display:block;overflow:visible}
+#home.fete .hGar{display:block}
+.hGar .bu{animation:twk 1.6s ease-in-out infinite;filter:drop-shadow(0 0 4px currentColor)}
+@keyframes twk{0%,100%{opacity:1}50%{opacity:.35}}
+.bauble{position:absolute;top:20px;width:16px;height:16px;border-radius:50%;box-shadow:inset -3px -3px 5px #0005,0 2px 4px #0006;transform-origin:50% -12px;animation:swg 3.4s ease-in-out infinite}
+.bauble::before{content:"";position:absolute;left:50%;top:-12px;width:2px;height:12px;background:#d9c27a}
+.bauble::after{content:"";position:absolute;left:4px;top:3px;width:4px;height:4px;border-radius:50%;background:#fff9}
+.bauble.b1{left:14%;background:radial-gradient(circle at 35% 30%,#ff8a8a,#c8202a 60%,#7a0f18);animation-delay:-.4s}
+.bauble.b2{left:48%;top:22px;background:radial-gradient(circle at 35% 30%,#ffe9a0,#e0a81c 60%,#8a5a06);animation-delay:-1.4s}
+.bauble.b3{right:12%;background:radial-gradient(circle at 35% 30%,#8affb0,#1f8a3b 60%,#0f4a20);animation-delay:-2.2s}
+@keyframes swg{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+#home.fete{background:radial-gradient(120% 70% at 50% 0,#1d3a4a 0,#102230 55%,#0a1620 100%)}
+#home.fete .hLogo{background:linear-gradient(#b3202c,#7e1019);border-color:#ffd75e;color:#fff}
+#home.fete .hLogo span+span{color:#ffe9a0}
+#home.fete .hCard.on{border-color:#ff4d5a}
+#home.fete .hDots i.on{background:#ff4d5a}
+#home.fete .hTop{margin-top:34px}
+#home.fete .hBar{border-top-color:#2f7a4a;background:linear-gradient(#173324,#0d1a14)}
+.hBar{flex:none;display:flex;gap:6px;justify-content:space-around;padding:10px 12px calc(10px + env(safe-area-inset-bottom));margin:0 -14px;border-radius:24px 24px 0 0;border-top:2px solid #465064;background:linear-gradient(#262c38,#141720);box-shadow:0 -8px 20px #0007}
+.hBar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;padding:0;border:0;background:none;color:var(--chalk);font:800 11px/1 var(--body);cursor:pointer}
+.hBar .ico{width:46px;height:46px;display:grid;place-items:center;border-radius:50%;border:2px solid #5a6479;background:radial-gradient(circle at 35% 28%,#4a5368,#262b37);box-shadow:0 3px 0 #0a0c10}
+.hBar button:active .ico{transform:translateY(2px);box-shadow:none}
+.hBar .soon{opacity:.6}
+.hRow{display:flex;align-items:center;gap:8px}
+.hRow>span{flex:none;width:66px;font-size:12px;font-weight:800;color:var(--muted)}
+.hSeg{display:flex;flex:1;gap:6px}
+.seg{flex:1;min-height:36px;padding:0 6px;border-radius:12px;border:2px solid #3a3f49;background:rgba(32,35,42,.9);color:var(--chalk);font-weight:800;font-size:12.5px;cursor:pointer}
+.seg[aria-pressed=true]{border-color:#ffd75e;background:#3b3220;color:#ffe9a8}
+.seg:disabled{opacity:.4}
+#hToast{position:fixed;left:50%;bottom:110px;transform:translate(-50%,20px);z-index:60;max-width:86%;padding:10px 16px;border-radius:14px;background:#000d;border:2px solid #ffd75e;color:#fff;font-weight:800;font-size:14px;text-align:center;opacity:0;pointer-events:none;transition:.25s}
+#hToast.on{opacity:1;transform:translate(-50%,0)}
+.hSet .hRow{margin:10px 0}.hSet .hRow>span{width:104px}
+.hSet #hPrepBody .hRow>span{width:62px}
+.hSet input{width:100%;min-height:44px;padding:0 12px;border-radius:12px;border:2px solid #3a3f49;background:var(--asphalt);color:var(--chalk);font:800 16px var(--body)}
+.hSet .btn.hPx{width:100%;margin:4px 0;justify-content:center}
+.hSet .hDesc{margin:0 0 6px;color:var(--muted);font-size:14px}
+.hGo{min-height:50px;flex:1;border:0;border-radius:14px;background:linear-gradient(#4be38a,#1fae5a);color:#fff;font:400 22px/1 var(--display);cursor:pointer;box-shadow:0 4px 0 #0d6b35}
+@media (max-height:700px){.hLogo{display:none}}
+</style>
+<section id="home" aria-label="Accueil">
+  <div class="hTop">
+    <button class="hProf" id="hProf" type="button" aria-label="Mon profil"><span class="hAv" id="hAv">I</span><span class="hWho"><b id="hName">Invité</b><i class="hXp"><u id="hXpBar"></u></i></span><span class="hLvl" id="hLvl">1</span></button>
+    <div class="hCoins"><i class="hDmI">DM</i><b id="hDm">0</b><button id="hPlus" type="button" aria-label="Boutique">+</button></div>
+    <button class="hIcon" id="hGear" type="button" aria-label="Réglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></svg></button>
+  </div>
+  <div class="hLogo"><span>Dama</span><span>Street</span></div>
+  <div class="hCar" id="hCar"></div>
+  <div class="hDots" id="hDots"></div>
+  <nav class="hBar" aria-label="Autres options">
+    <button id="hTeam" type="button"><span class="ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><circle cx="17.5" cy="9" r="2.4"/><path d="M17 14.2c2.4.2 4 2 4 4.8"/></svg></span>Équipe</button>
+    <button id="hRoles" type="button"><span class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.2"/><path d="M8.5 20c.3-3.4 1.3-5.4 3.5-8 2.2 2.6 3.2 4.6 3.5 8zM6.5 20h11"/></svg></span>Pions</button>
+    <button id="hRules" type="button"><span class="ico"><svg viewBox="0 0 24 24"><path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h10"/></svg></span>Règles</button>
+    <button id="hShop" type="button" class="soon"><span class="ico"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8"/></svg></span>Boutique</button>
+  </nav>
+</section>
+<div id="hToast" role="status" aria-live="polite"></div>
+<div class="veil hSet" id="hPrep" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="hPrepT"><h2 id="hPrepT"></h2><p class="hDesc" id="hPrepD"></p><div id="hPrepBody"></div><div class="row"><button class="hGo" id="hPrepGo" type="button">Lancer</button><button class="btn" id="hPrepNo" type="button">Fermer</button></div></div></div>
+<div class="veil hSet" id="hSet" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="hSetT"><h2 id="hSetT">Réglages</h2><div id="hSetBody"></div><div class="row"><button class="btn primary" id="hSetOk" type="button">Fermer</button></div></div></div>
+<div class="veil hSet" id="hPro" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="hProT"><h2 id="hProT">Mon profil</h2><p id="hProInfo"></p><label for="hPseudo" style="font-weight:800;font-size:13px;color:var(--muted)">Ton pseudo</label><input id="hPseudo" maxlength="14" autocomplete="off"><p style="color:var(--muted);font-size:13px">Pour l'instant, tes pièces et ton expérience restent sur ce téléphone. La connexion à un compte arrivera plus tard.</p><div class="row"><button class="btn primary" id="hProOk" type="button">Enregistrer</button><button class="btn" id="hProNo" type="button">Fermer</button></div></div></div>
+
+<script src="engine.js"></script>
+<script src="view3d.bundle.js"></script>
+<script src="catalog.js"></script>
+<script src="app.js"></script>
+<script src="home.js"></script>
+<style>
+/* Grand Maître : « retour arrière » — des flèches de rembobinage défilent sur les deux côtés de l'écran */
+#rwFx{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:0;visibility:hidden}
+#rwFx.on{visibility:visible;animation:rwFade 1.35s ease-out forwards}
+#rwFx .tint{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(255,210,74,0) 40%,rgba(255,176,40,.32) 100%);mix-blend-mode:screen}
+#rwFx .scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,226,140,.07) 0 2px,transparent 2px 6px)}
+#rwFx .side{position:absolute;top:0;bottom:0;width:clamp(46px,13vw,84px);display:flex;flex-direction:column;justify-content:space-around;align-items:center;overflow:hidden}
+#rwFx .side.l{left:0;background:linear-gradient(90deg,rgba(255,196,60,.42),transparent)}
+#rwFx .side.r{right:0;background:linear-gradient(270deg,rgba(255,196,60,.42),transparent)}
+#rwFx .side b{font:900 clamp(26px,8vw,46px)/1 Nunito,system-ui,sans-serif;color:#ffe9a8;text-shadow:0 0 14px #ffb62e,0 2px 0 #6a4300;letter-spacing:-6px;animation:rwSlide .42s linear infinite}
+#rwFx .side b:nth-child(2n){animation-delay:-.14s}#rwFx .side b:nth-child(3n){animation-delay:-.28s}
+#rwFx .lab{position:absolute;left:0;right:0;top:19%;text-align:center;font:400 clamp(26px,8.5vw,44px)/1 "Permanent Marker",Nunito,sans-serif;color:#ffe9a8;text-shadow:0 0 18px #ffb62e,0 3px 0 #6a4300;transform:rotate(-3deg)}
+@media (prefers-reduced-motion:reduce){#rwFx.on{opacity:1!important}}
+@keyframes rwFade{0%{opacity:0}12%{opacity:1}72%{opacity:1}100%{opacity:0}}
+@keyframes rwSlide{from{transform:translateX(26%);opacity:.25}50%{opacity:1}to{transform:translateX(-26%);opacity:.25}}
+</style>
+<div id="rwFx" aria-hidden="true"><div class="tint"></div><div class="scan"></div><div class="side l"><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b></div><div class="side r"><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b></div><div class="lab">Retour arrière</div></div>
+</body>
+</html>
