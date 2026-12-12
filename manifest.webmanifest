@@ -1,0 +1,16 @@
+{
+  "name": "Dama Street",
+  "short_name": "Dama Street",
+  "description": "Le jeu des trottoirs : un jeu de dames de rue en 3D.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1d2026",
+  "theme_color": "#1d2026",
+  "lang": "fr",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

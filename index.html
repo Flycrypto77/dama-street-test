@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dama Street</title>
+<meta name="theme-color" content="#1d2026">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dama Street">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 /* polices embarquées (Nunito et Permanent Marker, licence SIL OFL) : le jeu n'a besoin d'aucune connexion */
 @font-face{font-family:'Nunito';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/nunito-latin-600-normal.woff2) format('woff2')}
@@ -473,5 +480,9 @@ body.v3 #board{display:none}
 @keyframes rwSlide{from{transform:translateX(26%);opacity:.25}50%{opacity:1}to{transform:translateX(-26%);opacity:.25}}
 </style>
 <div id="rwFx" aria-hidden="true"><div class="tint"></div><div class="scan"></div><div class="side l"><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b></div><div class="side r"><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b></div><div class="lab">Retour arrière</div></div>
+<script>
+/* Version web : installable (Ajouter à l'écran d'accueil) et utilisable hors connexion. Désactivé dans l'application Android. */
+try { if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') navigator.serviceWorker.register('sw.js'); } catch (e) {}
+</script>
 </body>
 </html>
