@@ -10,10 +10,22 @@
     get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } }
   };
-  const P = Object.assign({ name: 'Invité', pts: 0, dm: 0, last: 0, v: 0 }, store.get('dama-profil', {}));
+  // Données lues dans le téléphone : on ne leur fait jamais confiance (mémoire vidée à moitié, ancienne version, modification à la main).
+  // Chaque valeur est vérifiée et ramenée à une valeur permise, sinon l'accueil pourrait rester bloqué sur un écran vide.
+  const clampInt = (v, lo, hi, d) => { const n = Math.round(Number(v)); return typeof v !== 'boolean' && v !== null && v !== '' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+  const plain = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  const ids = (k, d) => { const v = store.get(k, d); return Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.length <= 40).slice(0, 300) : d; };
+  const rp = plain(store.get('dama-profil', {}));
+  const P = {
+    name: typeof rp.name === 'string' && rp.name.trim() ? rp.name.slice(0, 14) : 'Invité',
+    pts: clampInt(rp.pts, 0, 100000, 0), dm: clampInt(rp.dm, 0, 10000000, 0), last: clampInt(rp.last, 0, 1e15, 0), v: clampInt(rp.v, 0, 99, 0)
+  };
   if (P.v < 3) { P.pts = 0; P.dm = 0; } // nouvelle économie : plus de DM gratuits, points de grade à zéro
   if (P.v < 4) { P.v = 4; store.set('dama-boutique', []); store.set('dama-equip', ['xm-sniper']); store.set('dama-profil', P); } // achats d'essai de l'ancienne boutique remis à zéro (ils n'avaient pas coûté de DM)
-  const S = Object.assign({ mode: 'ai', fmt: '1', level: 'moyen', theme: 'cage', back: '1', clock: '0', queen: 'black_queen', card: 0, fete: '1', view: '3d' }, store.get('dama-accueil', {}));
+  const S0 = { mode: 'ai', fmt: '1', level: 'moyen', theme: 'cage', back: '1', clock: '0', queen: 'black_queen', card: 0, fete: '1', view: '3d' };
+  const S = Object.assign({}, S0), rs = plain(store.get('dama-accueil', {}));
+  for (const k of Object.keys(S0)) if (typeof rs[k] === typeof S0[k] && (typeof rs[k] !== 'string' || /^[\w-]{1,24}$/.test(rs[k]))) S[k] = rs[k]; // même type et mots simples seulement
+  S.card = clampInt(S.card, 0, 20, 0);
   const saveP = () => store.set('dama-profil', P), saveS = () => store.set('dama-accueil', S);
 
   /* ---------- Grades : points de 0 à 8 000 ----------
@@ -158,6 +170,7 @@
     const m = MODES[prepI], two = S.fmt === '2';
     let t = seg('Format', 'fmt', [['1', '1 contre 1'], ['2', '2 contre 2']]);
     t += seg('Contre', 'mode', [['ai', 'Ordinateur'], ['2p', '2 joueurs']], two);
+    if (two) t += '<p class="hDsub">2 contre 2 : toi et un ami sur le même téléphone (un plateau chacun) contre 2 ordinateurs. Tu peux aussi jouer les deux plateaux seul.</p>';
     if (two || S.mode === 'ai') t += seg('Niveau', 'level', [['facile', 'Facile'], ['moyen', 'Moyen'], ['fort', 'Fort']]);
     if (m.rule === 'classic') t += seg('Vue', 'view', [['3d', '3D'], ['2d', '2D']]);
     if (m.rule === 'arena' || m.rule === 'lab') t += seg('Décor', 'theme', [['cage', 'Cage'], ['stade', 'Stade'], ['trottoir', 'Street']].concat(m.rule === 'lab' ? [['noel', 'Noël']] : []));
@@ -245,12 +258,14 @@
   ];
   const eurTxt = v => v.toLocaleString('fr-FR', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' €';
   const bonusOf = k => Math.round(100 * ((k.dm / k.eur) / (DM_PACKS[0].dm / DM_PACKS[0].eur) - 1));
-  const DM_SALE = true;   // false : l'onglet DM et le bouton « + » disparaissent (à utiliser tant que Google Play Billing n'est pas branché)
-  const TEST_MODE = true; // bouton « +2 000 DM » pour essayer la boutique : à passer à false avant la publication
+  // Application Android installée (et non la version web de test) : pas de boutons de test, et pas de vente de DM tant que Google Play Billing n'est pas branché.
+  const IS_APP = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  const DM_SALE = !IS_APP;   // false : l'onglet DM et le bouton « + » disparaissent. Pour l'application Android : remettre à true une fois Google Play Billing branché
+  const TEST_MODE = !IS_APP; // boutons « +2 000 DM » et « +1 000 points » : seulement dans la version web de test, jamais dans l'application
   const byId = id => CAT.find(c => c.id === id);
-  const own = new Set(store.get('dama-boutique', []));
+  const own = new Set(ids('dama-boutique', []));
   const isOwn = c => c.reward ? P.pts >= c.reward : (c.price === 0 || own.has(c.id));
-  let equip = new Set(store.get('dama-equip', ['xm-sniper']));
+  let equip = new Set(ids('dama-equip', ['xm-sniper']));
   function syncEquip() { equip = new Set([...equip].filter(id => { const c = byId(id); return c && c.pere && isOwn(c); })); store.set('dama-equip', [...equip]); }
   syncEquip();
   let tab = 'noel';
@@ -273,7 +288,7 @@
   function action(c) {
     const s = state(c);
     if (s === 'locked') return `<span class="hOwn">🔒 Grade ${c.grade}</span>`;
-    if (s === 'sale') return `<button type="button" class="hBuy" data-buy="${c.id}">${DMI}${c.price}</button>`;
+    if (s === 'sale') return DM_SALE ? `<button type="button" class="hBuy" data-buy="${c.id}">${DMI}${c.price}</button>` : '<span class="hOwn">Bientôt</span>';
     if (s === 'equipped') return '<span class="hOwn on">✓ Équipé</span>';
     if (s === 'owned') return '<span class="hOwn">Possédé</span>';
     return '<span class="hOwn">Dans ta collection</span>';
@@ -281,7 +296,7 @@
   const tag = c => c.gift ? '<i class="hTag gold">Offert</i>' : c.reward ? '<i class="hTag gold">Récompense</i>' : c.base ? '<i class="hTag">De base</i>' : '';
   function paintShop() {
     const noel = CAT.filter(c => c.set === 'noel'), sale = noel.filter(c => c.pere && !isOwn(c));
-    const packOn = sale.length === 2;
+    const packOn = DM_SALE && sale.length === 2;
     const card = c => `<article class="hShC${isOwn(c) ? ' got' : ''}" data-open="${c.id}"><span class="pic" ${bg(c.img)}>${tag(c)}</span><b>${c.name}</b><span class="sm">${c.short}</span>${action(c)}</article>`;
     let body;
     if (tab === 'noel') body = `<div class="hShBan"><div><b>Événement Noël</b><span>Les Pères Noël arrivent</span></div><em id="hCount">${countdown()}</em></div>
@@ -292,7 +307,7 @@
       ${TEST_MODE ? '<button type="button" class="btn" data-test>Mode test : +2 000 DM (à retirer avant la publication)</button><button type="button" class="btn" data-testpts>Mode test : +1 000 points de grade (à retirer avant la publication)</button>' : ''}
       <p class="hNote">Les DM ne se gagnent pas en jouant : ils s'achètent. Ils s'utilisent seulement dans le jeu : ils ne s'échangent pas et ne se transforment pas en argent. Les achats seront disponibles à la publication sur Google Play.</p>`;
     else body = `<div class="hShBan off"><div><b>Prochain événement</b><span>Bientôt</span></div></div><div class="hShGrid">${[0, 1, 2, 3].map(() => '<article class="hShC lock"><span class="pic"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></span><b>???</b><span class="sm"> </span><span class="hOwn">Verrouillé</span></article>').join('')}</div>`;
-    shop.innerHTML = `<div class="hShop"><header>${back}<h2>Boutique</h2><button type="button" class="hColBtn" data-col aria-label="Ma collection"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button><span class="hShCoins">${DMI}${coinsTxt()}</span></header>
+    shop.innerHTML = `<div class="hShop"><header>${back}<h2>Boutique</h2><button type="button" class="hColBtn" data-col aria-label="Ma collection"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>${DM_SALE ? `<span class="hShCoins">${DMI}${coinsTxt()}</span>` : ''}</header>
       <nav class="hTabs"><button type="button" data-tab="noel" aria-pressed="${tab === 'noel'}">Noël</button>${DM_SALE ? `<button type="button" data-tab="dm" aria-pressed="${tab === 'dm'}">DM</button>` : ''}<button type="button" data-tab="soon" aria-pressed="${tab === 'soon'}">Bientôt</button></nav>
       <div class="hShBody">${body}</div></div>`;
   }
@@ -310,14 +325,14 @@
     const c = byId(id); if (!c) return;
     const s = state(c);
     let act = '';
-    if (s === 'sale') act = `<button type="button" class="btn primary hBuyL" data-buy="${c.id}">${DMI}Acheter · ${c.price}</button>`;
+    if (s === 'sale') act = DM_SALE ? `<button type="button" class="btn primary hBuyL" data-buy="${c.id}">${DMI}Acheter · ${c.price}</button>` : '';
     else if (s === 'owned') act = `<button type="button" class="btn primary" data-equip="${c.id}">Équiper pour le Spécial (Noël)</button>`;
     else if (s === 'equipped') act = `<button type="button" class="btn" data-equip="${c.id}">Retirer de l’équipe</button>`;
     else if (s === 'locked') act = `<p class="hDsub">Se débloque au grade ${c.grade} (${dmFmt(c.reward)} points). Récompense de grade : jamais en vente. Tu as ${dmFmt(P.pts)} points.</p>`;
     else act = `<p class="hDsub">${c.set === 'lab' ? 'Disponible dans le mode Spécial' : 'Toujours dans ton équipe de Noël (Spécial, décor Village de Noël)'}</p>`;
     det.innerHTML = `<div class="card hDet" role="dialog" aria-modal="true"><span class="pic big" ${bg(c.img)}>${tag(c)}</span><h2>${c.name}</h2>
       <p class="hDl"><b>Déplacement</b>${c.move}</p><p class="hDl"><b>Pouvoir</b>${c.power}</p>
-      ${c.pere && !isOwn(c) ? `<p class="hDsub">Pas encore à toi · ${c.price} DM (tu as ${coinsTxt()} DM)</p>` : ''}
+      ${c.pere && !isOwn(c) ? (DM_SALE ? `<p class="hDsub">Pas encore à toi · ${c.price} DM (tu as ${coinsTxt()} DM)</p>` : '<p class="hDsub">Bientôt disponible.</p>') : ''}
       <div class="row">${act}<button type="button" class="btn" data-close>Fermer</button></div></div>`;
     det.dataset.id = id;
   }
@@ -351,7 +366,7 @@
   setInterval(() => { const c = $('#hCount'); if (c && !shop.hidden) c.textContent = countdown(); }, 30000);
   $('#hShop').addEventListener('click', openShop);
   $('#hPlus').addEventListener('click', openShop);
-  if (!DM_SALE) $('#hPlus').hidden = true;
+  if (!DM_SALE) { $('#hPlus').hidden = true; const hc = document.querySelector('.hCoins'); if (hc) hc.style.display = 'none'; } // plus de monnaie visible tant qu'on ne peut pas en acheter
   { // bouton « Ma collection » dans le profil
     const row = $('#hPro .row'); const b = document.createElement('button');
     b.type = 'button'; b.className = 'btn'; b.id = 'hColOpen'; b.textContent = 'Ma collection';
@@ -402,7 +417,7 @@
   /* ---------- Profil ---------- */
   $('#hProf').addEventListener('click', () => {
     const I = gradeInfo(P.pts), t = titleOf();
-    $('#hProInfo').textContent = `${I.cur.n}${I.next ? ' ' + ROMAN[I.pal] : ''} · ${dmFmt(P.pts)} points${t ? ' · « ' + t + ' »' : ''} · ${dmFmt(P.dm)} DM`;
+    $('#hProInfo').textContent = `${I.cur.n}${I.next ? ' ' + ROMAN[I.pal] : ''} · ${dmFmt(P.pts)} points${t ? ' · « ' + t + ' »' : ''}${DM_SALE ? ' · ' + dmFmt(P.dm) + ' DM' : ''}`;
     $('#hPseudo').value = P.name === 'Invité' ? '' : P.name;
     $('#hPro').hidden = false;
   });

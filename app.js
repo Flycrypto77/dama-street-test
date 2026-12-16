@@ -1,6 +1,7 @@
 /* Dama Street : interface. Utilise le moteur défini dans engine.js.
    Formats : 1 contre 1 (un plateau), 2 contre 2 (deux plateaux collés), 3 contre 3 (trois plateaux).
-   En équipe, tu joues le plateau de gauche côté Orange ; tes coéquipiers et l'équipe Bleu sont pilotés par l'ordinateur.
+   En équipe, l'équipe Orange est formée de joueurs humains sur le même téléphone (Toi : plateau de gauche, Joueur 2 : le suivant) ;
+   seule l'équipe Bleu est pilotée par l'ordinateur.
    Chaque joueur dispose de 15 secondes ; un joueur qui ne joue pas à temps voit un de ses pions soufflé. */
 (function () {
   const $ = s => document.querySelector(s);
@@ -129,8 +130,8 @@ ${oct.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#dce8ff" opacity="
     document.body.dataset.theme = theme;
     const sk = THEMES[theme].build({ W, H, geo, b: boards });
     const mineX = geo.mx - geo.sx * 0.55, mineW = geo.sx * 3.05;
-    const extra = boards > 1 ? `
-<rect x="${mineX}" y="${geo.img ? geo.plate.y + 8 : 10}" width="${mineW}" height="${geo.img ? geo.plate.h - 16 : H - 20}" rx="18" fill="#e8743b" opacity=".1"/>
+    const extra = boards > 1 ? `${Array.from({ length: boards }, (_, b) => `
+<rect x="${mineX + 3 * b * geo.sx}" y="${geo.img ? geo.plate.y + 8 : 10}" width="${mineW}" height="${geo.img ? geo.plate.h - 16 : H - 20}" rx="18" fill="${b > 0 ? '#ffcf5a' : human === 'player1' ? '#4f7bff' : '#e8743b'}" opacity=".1"/>`).join('')}
 ${geo.img ? '' : Array.from({ length: boards - 1 }, (_, b) => `<line x1="${geo.mx + (3 * b + 2.5) * geo.sx}" y1="14" x2="${geo.mx + (3 * b + 2.5) * geo.sx}" y2="${H - 14}" stroke="#f1ecdf" stroke-opacity=".25" stroke-width="2" stroke-dasharray="3 9" stroke-linecap="round"/>`).join('')}` : '';
     svg.innerHTML = `
 <defs>
@@ -171,19 +172,19 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
   };
 
   // Un jeton : même caillou pour tous. Éveil des pouvoirs = aura + symbole du rôle. Promotion = couronne.
-  // En équipe, les jetons de ton plateau (ceux que tu joues) portent un anneau clair.
+  // En équipe, les jetons de chaque joueur humain portent un anneau : clair pour Toi, doré pour Joueur 2.
   function pieceEl(n, token, pid, cls) {
     const g = document.createElementNS(NS, 'g');
     const power = token.hasSpecialAbilities;
     const awake = power && G.window >= CONFIG.powerFreeWindows; // les pouvoirs agissent après le tout premier coup
-    const mine = G.arena > 1 && pid === human && token.seat === 0;
+    const mine = G.arena > 1 && pid === human ? token.seat + 1 : 0; // 1 = Toi, 2 = Joueur 2
     const info = xmasInfo(CATALOG_BY_TYPE[token.type], token.type), art = power && info && !G.xmas ? info.art : null;
     const queen = QUEEN_TYPES.includes(token.type); // la reine a son image : pas de couronne dessinée, l'anneau garde la couleur du camp
     g.setAttribute('class', `piece ${SIDES[pid].color}${token.isPromoted && !queen ? ' promoted' : ''}${awake ? ' power' : ''}${cls ? ' ' + cls : ''}`);
     const rot = (n * 53) % 360;
     const both = power && token.isPromoted;
     const label = (info || {}).label || '';
-    const common = `<circle class="halo" r="36"/>${mine ? '<circle class="mine" r="33"/>' : ''}${awake ? '<circle class="aura" r="33"/>' : ''}`;
+    const common = `<circle class="halo" r="36"/>${mine ? `<circle class="mine${mine === 2 ? ' m2' : ''}" r="33"/>` : ''}${awake ? '<circle class="aura" r="33"/>' : ''}`;
     if (art) { // médaillon : l'image du pion dans un anneau à la couleur de l'équipe, endormi puis éveillé
       const crown = token.isPromoted && !queen ? `<path class="crown" transform="translate(0 -29) scale(.5)" d="M-12 8L-14 -7L-5 0L0 -11L5 0L14 -7L12 8Z"/>` : '';
       g.innerHTML = `${common}<circle class="sh2" r="28" cx="2" cy="5"/><g clip-path="url(#medal)"><image href="${awake ? art.med.awake : art.med.base}" x="-28" y="-28" width="56" height="56" preserveAspectRatio="xMidYMid slice"/></g><circle class="ring" r="27"/>${crown}<text class="rolelabel" y="42">${label}</text>`;
@@ -217,11 +218,13 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
   const matches = (m, path) => path.every((x, i) => m.path[i] === x);
   const paused = () => !!document.querySelector('.veil:not([hidden])');
   const campName = pid => (team() ? `L’équipe ${SIDES[pid].label}` : SIDES[pid].label);
+  // En équipe, tout le camp du joueur (Orange) est humain ; l'autre camp est l'ordinateur.
+  const seatName = (camp, s) => (camp === human ? (s === 0 ? 'Toi' : 'Joueur ' + (s + 1)) : 'Ordi ' + (s + 1));
 
   // Coups que le joueur humain peut jouer maintenant.
   function myLegal() {
     if (over || !G) return [];
-    if (team()) return G.turn === human ? legalMoves(G, human, 0) : [];
+    if (team()) return G.turn === human ? legalMoves(G, human) : []; // tous les plateaux de ton équipe, ceux qui n'ont pas encore joué
     return opponent === '2p' || G.turn === human ? legalMoves(G) : [];
   }
   const limitOn = () => team() || clockOn;
@@ -234,11 +237,14 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     if (info) text = `${info.label || info.name} : ${info.hint || info.summary}`;
     else if (over) text = over.winner ? `${SIDES[over.winner].label} gagne` : 'Partie nulle';
     else if (team()) {
-      const pend = pendingSeats(G);
       if (G.turn === human) {
-        if (!G.players[human].tokens.some(t => t.seat === 0)) text = 'Plus de pion sur ton plateau : tes coéquipiers continuent';
-        else if (!pend.includes(0)) text = 'Tu as joué. Tes coéquipiers jouent…';
-        else { warn = !!(legal.length && legal[0].caps.length); text = warn ? 'À toi : prise obligatoire' : 'À toi : joue un pion de ton plateau'; }
+        const pend = pendingSeats(G), seatOf = m => G.players[human].tokens.find(t => t.id === m.tokenId).seat;
+        const must = [...new Set(legal.filter(m => m.caps.length).map(seatOf))].sort();
+        warn = must.length > 0;
+        if (!pend.length) text = `${campName(otherPlayer(human))} va jouer…`;
+        else if (warn) text = `Prise obligatoire pour ${must.map(s => seatName(human, s)).join(' et ')}`;
+        else if (pend.length > 1) text = 'Jouez chacun un pion de votre plateau';
+        else text = pend[0] === 0 ? 'À toi : joue un pion de ton plateau' : `${seatName(human, pend[0])} : joue un pion de ton plateau`;
       } else text = `${campName(G.turn)} joue…`;
     } else if (opponent === 'ai' && G.turn !== human) text = 'L’ordinateur réfléchit…';
     else {
@@ -250,15 +256,15 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     m.className = warn ? 'warn' : info ? 'info' : '';
   }
 
-  // Pastilles des joueurs de l'équipe qui joue : fait / en attente, et laquelle est la tienne.
+  // Pastilles des joueurs de l'équipe qui joue : fait / en attente. Orange : Toi et Joueur 2 (humains) ; Bleu : Ordi 1 et Ordi 2.
   function updateSeats() {
     const box = $('#seats');
     box.hidden = !team() || !!over;
     if (box.hidden) return;
     const alive = seatsAlive(G, G.turn);
     box.innerHTML = alive.map(s => {
-      const done = G.moved.includes(s), you = G.turn === human && s === 0;
-      return `<span class="sd ${done ? 'done' : 'pend'}${you ? ' you' : ''}"><i></i>${you ? 'Toi' : 'Joueur ' + (s + 1)}${done ? ' ✓' : ''}</span>`;
+      const done = G.moved.includes(s), mineCamp = G.turn === human;
+      return `<span class="sd ${done ? 'done' : 'pend'}${mineCamp && s === 0 ? ' you' : ''}${mineCamp && s === 1 ? ' p2' : ''}"><i></i>${seatName(G.turn, s)}${done ? ' ✓' : ''}</span>`;
     }).join('');
   }
 
@@ -389,7 +395,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     wt = 0; due = {};
     const camp = G.turn;
     for (const s of pendingSeats(G)) {
-      const mine = team() ? camp === human && s === 0 : opponent === '2p' || camp === human;
+      const mine = team() ? camp === human : opponent === '2p' || camp === human; // en équipe, tout le camp Orange est humain
       if (mine) continue;
       due[s] = team() ? 1500 + Math.random() * 8000 : 350;
     }
@@ -402,7 +408,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     const r = huff(G, seat);
     if (tok) puff(tok.position);
     G = r.state; keys.push(positionKey(G)); sel = null; last = null;
-    const who = team() ? (camp === human && seat === 0 ? 'Ton pion' : `Un pion ${SIDES[camp].label.toLowerCase()}`) : `Un pion ${SIDES[camp].label.toLowerCase()}`;
+    const who = team() && camp === human ? (seat === 0 ? 'Ton pion' : `Le pion de ${seatName(camp, seat)}`) : `Un pion ${SIDES[camp].label.toLowerCase()}`;
     flash(`${why} : ${who} est soufflé`);
   }
 
@@ -499,7 +505,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     if (can3d && v3 !== (rule === 'classic' ? userView : true)) setView(rule === 'classic' ? userView : true, false);
     $('#themeWrap').hidden = !decor;
     $('#modeTag').hidden = rule !== 'lab' && !xmPlain;
-    $('#modeTag').textContent = xmPlain ? 'Noël' : xm ? 'Spécial · Noël' : 'Spécial';
+    $('#modeTag').textContent = xmPlain ? 'Noël' : xm && +$('#selFmt').value < 2 ? 'Spécial · Noël' : 'Spécial'; // à deux plateaux, étiquette courte : les pastilles de score ont besoin de la place
     theme = xmPlain || xm ? 'noel' : decor && !(rule === 'arena' && $('#selTheme').value === 'noel') ? $('#selTheme').value : 'trottoir';
     boards = +$('#selFmt').value;
     if (boards > 1) { opponent = 'ai'; $('#selMode').value = 'ai'; }
@@ -791,11 +797,15 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     if (!humanTurn()) return;
     const here = tokenAtNode(n);
     const own = !!here && legal.some(m => m.path[0] === n);
-    const mineTok = !!here && here.pid === G.turn && (!team() || here.t.seat === 0);
+    const mineTok = !!here && here.pid === G.turn; // en équipe, toute l'équipe Orange est humaine : on n'arrive ici que pendant son tour
     if (!sel) {
       if (own) { sel = [n]; render(); if (legal.some(m => m.rewind && m.path[0] === n)) flash('Menacé ! Touche la case d’où il vient : retour arrière'); }
+      else if (mineTok && team()) {
+        const seat = here.t.seat;
+        if (G.moved.includes(seat)) flash(seat === 0 ? 'Tu as déjà joué ce tour' : `${seatName(human, seat)} a déjà joué ce tour`);
+        else flash(legalMoves(G, G.turn, seat).some(m => m.caps.length) ? 'Prise obligatoire : joue un autre jeton de ce plateau' : 'Ce jeton est bloqué');
+      }
       else if (mineTok) flash(legal[0].caps.length ? 'Tu dois prendre avec un autre jeton' : 'Ce jeton est bloqué');
-      else if (team() && here && here.pid === G.turn) flash('Ce pion est à un coéquipier');
       return;
     }
     const cands = legal.filter(m => matches(m, sel));
@@ -821,7 +831,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
   function setLabels() {
     const t = boards > 1;
     const ai = otherPlayer(human);
-    if (t) { $(UI[human].sub).textContent = `Toi + ${boards - 1} ordi`; $(UI[ai].sub).textContent = `${boards} ordis`; }
+    if (t) { $(UI[human].sub).textContent = `${boards} joueurs`; $(UI[ai].sub).textContent = `${boards} ordis`; }
     else if (opponent === 'ai') { $(UI[human].sub).textContent = 'Toi'; $(UI[ai].sub).textContent = 'Ordi'; }
     else { $(UI.player2.sub).textContent = 'Joueur 2'; $(UI.player1.sub).textContent = 'Joueur 1'; }
     $('#lvlWrap').hidden = opponent !== 'ai';

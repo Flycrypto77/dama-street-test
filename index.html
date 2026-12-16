@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dama Street</title>
 <meta name="theme-color" content="#1d2026">
+<!-- Garde-fous : ni modules externes, ni formulaires, ni cadres, ni changement de base d'adresse. Les scripts en ligne restent permis
+     car Capacitor injecte son pont Android dans la page : une règle plus stricte pourrait casser l'application. -->
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Dama Street">
@@ -19,7 +22,7 @@
 </style>
 <style>
 /* Plan : jeu de trottoir. Bitume sombre, lignes à la craie, pions en cailloux. Un seul écran : joueurs, message, plateau, commandes. */
-:root{--asphalt:#1d2026;--asphalt2:#2a2e36;--chalk:#f1ecdf;--orange:#e8743b;--bleu:#4f7bff;--ok:#8df0b4;--warn:#ff7a8a;--muted:#a3aab6;--display:"Permanent Marker","Marker Felt","Chalkboard SE",cursive;--body:"Nunito",ui-rounded,system-ui,sans-serif;color-scheme:dark}
+:root{--sat:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--sar:var(--safe-area-inset-right,env(safe-area-inset-right,0px));--sab:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));--sal:var(--safe-area-inset-left,env(safe-area-inset-left,0px));--asphalt:#1d2026;--asphalt2:#2a2e36;--chalk:#f1ecdf;--orange:#e8743b;--bleu:#4f7bff;--ok:#8df0b4;--warn:#ff7a8a;--muted:#a3aab6;--display:"Permanent Marker","Marker Felt","Chalkboard SE",cursive;--body:"Nunito",ui-rounded,system-ui,sans-serif;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--asphalt);color:var(--chalk);font-family:var(--body);font-weight:600;-webkit-tap-highlight-color:transparent;touch-action:manipulation;overscroll-behavior:none}
@@ -32,7 +35,7 @@ button,select{font:inherit}
 <body>
 <div id="app">
 <style>
-#app{height:100%;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:10px;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#app{height:100%;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:10px;padding:max(12px,var(--sat)) max(16px,var(--sar)) max(12px,var(--sab)) max(16px,var(--sal))}
 .top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
 h1{margin:0;font:400 17px/1.05 var(--display);text-align:center;transform:rotate(-3deg)}
 h1 small{display:block;margin-top:2px;font:800 10px/1 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#ffd75e;transform:rotate(3deg)}
@@ -42,9 +45,11 @@ h1 small{display:block;margin-top:2px;font:800 10px/1 var(--body);letter-spacing
 .stone{width:20px;height:20px;border-radius:46% 54% 50% 50%/55% 45% 55% 45%;background:var(--c);flex:none}
 .who{display:flex;flex-direction:column;line-height:1.1;min-width:0}
 .who b{font-weight:800;font-size:15px}
-.who small{color:var(--muted);font-size:12px;white-space:nowrap}
+.who small{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 output{margin-left:auto;font:400 26px/1 var(--display);font-variant-numeric:tabular-nums}
 .chip.right output{margin-left:0;margin-right:auto}
+@media (max-width:380px){.chip{gap:6px;padding:8px}.stone{width:16px;height:16px}.who b{font-size:14px}.who small{font-size:11px}output{font-size:22px}}
+@media (max-width:340px){.stone{display:none}}
 #msg{margin:0;text-align:center;min-height:40px;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:800}
 #msg.warn{color:var(--warn)}
 #clock{display:flex;align-items:center;gap:10px;margin:-4px 2px 0}
@@ -59,6 +64,7 @@ output{margin-left:auto;font:400 26px/1 var(--display);font-variant-numeric:tabu
 .sd.pend i{background:var(--chalk)}
 .sd.done{opacity:.6}.sd.done i{background:var(--ok)}
 .sd.you{border-color:var(--chalk);color:var(--chalk)}
+.sd.p2{border-color:#ffcf5a;color:#ffcf5a}
 #msg.info{font-size:13px;font-weight:600;color:var(--muted);line-height:1.3}
 </style>
 <header class="top">
@@ -82,7 +88,7 @@ main{flex:1;min-height:0;display:flex}
 .promoted .body{stroke:#ffd75e;stroke-width:5}
 .orange{--glow:#ffb27a}
 .bleu{--glow:#a9bdff}
-.mine{fill:none;stroke:var(--chalk);stroke-width:2.5;opacity:.7}
+.mine{fill:none;stroke:var(--chalk);stroke-width:2.5;opacity:.7}.mine.m2{stroke:#ffcf5a}
 .puff{fill:none;stroke:var(--warn);stroke-width:calc(5px * var(--k,1));transform-box:fill-box;transform-origin:center;animation:puff .9s ease-out forwards}
 @keyframes puff{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.7);opacity:0}}
 .ring{fill:none;stroke:var(--c0);stroke-width:5}
@@ -152,7 +158,7 @@ body.v3 #board{display:none}
 #menuBtn{min-height:34px;padding:0 18px;border-radius:17px;border:2px solid #3a3f49;background:var(--asphalt2);color:var(--chalk);font-weight:800;font-size:13px;cursor:pointer;letter-spacing:.04em}
 #scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s;z-index:29}
 #scrim.on{opacity:1;pointer-events:auto}
-.bar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;flex-direction:column;gap:10px;max-height:68vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:10px 14px calc(16px + env(safe-area-inset-bottom));background:var(--asphalt);border-top:2px solid #3a3f49;border-radius:22px 22px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.5);transform:translateY(110%);visibility:hidden;transition:transform .26s ease,visibility 0s .26s;scrollbar-width:thin;scrollbar-color:#7b8494 transparent}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;flex-direction:column;gap:10px;max-height:68vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:10px 14px calc(16px + var(--sab));background:var(--asphalt);border-top:2px solid #3a3f49;border-radius:22px 22px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.5);transform:translateY(110%);visibility:hidden;transition:transform .26s ease,visibility 0s .26s;scrollbar-width:thin;scrollbar-color:#7b8494 transparent}
 .bar.open{transform:none;visibility:visible;transition:transform .26s ease}
 .bar .grab{align-self:center;width:44px;height:5px;border-radius:3px;background:#4a505c;flex:none}
 .bar h2{margin:0;font:700 12px/1 var(--body);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);flex:none}
@@ -227,7 +233,7 @@ body.v3 #board{display:none}
 /* Boutique */
 .hShopV{padding:0;display:block;overflow:hidden}
 .hShop{width:100%;max-width:560px;margin:0 auto;height:100%;display:flex;flex-direction:column;background:radial-gradient(120% 60% at 50% 0,#1d3a4a 0,#0f1f2c 60%,#0a141c 100%);color:var(--chalk)}
-.hShop header{flex:none;display:flex;align-items:center;gap:10px;padding:max(12px,env(safe-area-inset-top)) 14px 10px}
+.hShop header{flex:none;display:flex;align-items:center;gap:10px;padding:max(12px,var(--sat)) 14px 10px}
 .hShop h2{flex:1;margin:0;font:400 28px/1 var(--display)}
 .hShBack,.hColBtn{width:42px;height:42px;border-radius:50%;border:2px solid #3a3f49;background:#1b2330;display:grid;place-items:center;cursor:pointer;flex:none}
 .hShBack svg,.hColBtn svg{width:22px;height:22px;fill:none;stroke:var(--chalk);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
@@ -237,7 +243,7 @@ body.v3 #board{display:none}
 .hTabs{flex:none;display:flex;gap:8px;padding:0 14px 10px}
 .hTabs button{flex:1;min-height:40px;border-radius:12px;border:2px solid #3a3f49;background:#161d28;color:var(--muted);font:800 14px/1 var(--body);cursor:pointer}
 .hTabs button[aria-pressed=true]{background:linear-gradient(#b3202c,#7e1019);border-color:#ffd75e;color:#fff}
-.hShBody{flex:1;overflow-y:auto;padding:4px 14px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.hShBody{flex:1;overflow-y:auto;padding:4px 14px max(24px,var(--sab));display:flex;flex-direction:column;gap:14px}
 .hShBan{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px;border-radius:16px;background:linear-gradient(135deg,#b3202c,#6d0e17);border:2px solid #ffd75e}
 .hShBan::before{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,#fff 1.6px,transparent 2px),radial-gradient(circle,#fff9 1.2px,transparent 1.6px);background-size:46px 46px,31px 31px;animation:hSn 7s linear infinite;opacity:.55;pointer-events:none}
 @keyframes hSn{to{background-position:14px 92px,-9px 62px}}
@@ -335,7 +341,7 @@ body.v3 #board{display:none}
   <li>Une équipe joue à la fois : ses joueurs bougent en même temps, un seul coup chacun, chacun a 15 secondes. Ensuite c’est au tour de toute l’équipe adverse.</li>
   <li>Deux coéquipiers qui visent la même case : le plus rapide la prend, l’autre doit jouer autre chose.</li>
   <li>Temps écoulé ou joueur bloqué : un de ses pions est soufflé, retiré du plateau. Le pion qui devait prendre, sinon le plus avancé.</li>
-  <li>Tu joues le plateau de gauche, côté Orange, repéré par l’anneau clair autour de tes jetons. L’ordinateur joue tes coéquipiers et l’équipe Bleu.</li>
+  <li>Contre l’ordinateur, l’équipe Orange est formée de deux joueurs sur le même téléphone : « Toi » joue le plateau de gauche (anneau clair autour des jetons), « Joueur 2 » le plateau de droite (anneau doré). Seule l’équipe Bleu est jouée par l’ordinateur. Tu peux aussi jouer les deux plateaux seul.</li>
   <li>Gagne l’équipe qui a mangé ou soufflé tous les jetons adverses.</li>
 </ul>
 <h3>Décors</h3>
@@ -361,7 +367,7 @@ body.v3 #board{display:none}
 
 <style>
 /* ===== Écran d'accueil : tout est rangé dans des compartiments (profil, pièces, cartes, barre du bas) ===== */
-#home{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;gap:12px;max-width:560px;margin:0 auto;padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));background:radial-gradient(120% 70% at 50% 0,#2b3140 0,#171a20 60%,#101216 100%);overflow:hidden}
+#home{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;gap:12px;max-width:560px;margin:0 auto;padding:max(10px,var(--sat)) max(14px,var(--sar)) 0 max(14px,var(--sal));background:radial-gradient(120% 70% at 50% 0,#2b3140 0,#171a20 60%,#101216 100%);overflow:hidden}
 .hTop{display:flex;align-items:center;gap:8px;flex:none}
 .hProf{display:flex;align-items:center;gap:8px;min-width:0;flex:1;max-width:210px;padding:5px 10px 5px 5px;border-radius:26px;border:2px solid #3a3f49;background:rgba(20,22,27,.75);color:var(--chalk);cursor:pointer;text-align:left}
 .hAv{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font:400 18px/1 var(--display);background:linear-gradient(145deg,#ff9a5c,#e0621f);color:#fff;border:2px solid #fff3}
@@ -416,7 +422,7 @@ body.v3 #board{display:none}
 #home.fete .hDots i.on{background:#ff4d5a}
 #home.fete .hTop{margin-top:34px}
 #home.fete .hBar{border-top-color:#2f7a4a;background:linear-gradient(#173324,#0d1a14)}
-.hBar{flex:none;display:flex;gap:6px;justify-content:space-around;padding:10px 12px calc(10px + env(safe-area-inset-bottom));margin:0 -14px;border-radius:24px 24px 0 0;border-top:2px solid #465064;background:linear-gradient(#262c38,#141720);box-shadow:0 -8px 20px #0007}
+.hBar{flex:none;display:flex;gap:6px;justify-content:space-around;padding:10px 12px calc(10px + var(--sab));margin:0 -14px;border-radius:24px 24px 0 0;border-top:2px solid #465064;background:linear-gradient(#262c38,#141720);box-shadow:0 -8px 20px #0007}
 .hBar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;padding:0;border:0;background:none;color:var(--chalk);font:800 11px/1 var(--body);cursor:pointer}
 .hBar .ico{width:46px;height:46px;display:grid;place-items:center;border-radius:50%;border:2px solid #5a6479;background:radial-gradient(circle at 35% 28%,#4a5368,#262b37);box-shadow:0 3px 0 #0a0c10}
 .hBar button:active .ico{transform:translateY(2px);box-shadow:none}
@@ -482,7 +488,7 @@ body.v3 #board{display:none}
 <div id="rwFx" aria-hidden="true"><div class="tint"></div><div class="scan"></div><div class="side l"><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b></div><div class="side r"><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b><b>◀◀</b></div><div class="lab">Retour arrière</div></div>
 <script>
 /* Version web : installable (Ajouter à l'écran d'accueil) et utilisable hors connexion. Désactivé dans l'application Android. */
-try { if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') navigator.serviceWorker.register('sw.js'); } catch (e) {}
+try { if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
 </script>
 </body>
 </html>
