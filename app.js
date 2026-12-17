@@ -2,7 +2,8 @@
    Formats : 1 contre 1 (un plateau), 2 contre 2 (deux plateaux collés), 3 contre 3 (trois plateaux).
    En équipe, l'équipe Orange est formée de joueurs humains sur le même téléphone (Toi : plateau de gauche, Joueur 2 : le suivant) ;
    seule l'équipe Bleu est pilotée par l'ordinateur.
-   Chaque joueur dispose de 15 secondes ; un joueur qui ne joue pas à temps voit un de ses pions soufflé. */
+   Pas de chrono en 2 contre 2 contre l'ordinateur : on prend son temps. En 1 contre 1, le chrono de 15 secondes est facultatif
+   (un joueur qui ne joue pas à temps voit un de ses pions soufflé). */
 (function () {
   const $ = s => document.querySelector(s);
   const NS = 'http://www.w3.org/2000/svg';
@@ -227,7 +228,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     if (team()) return G.turn === human ? legalMoves(G, human) : []; // tous les plateaux de ton équipe, ceux qui n'ont pas encore joué
     return opponent === '2p' || G.turn === human ? legalMoves(G) : [];
   }
-  const limitOn = () => team() || clockOn;
+  const limitOn = () => clockOn; // chrono facultatif en 1 contre 1 ; jamais en équipe (2 joueurs sur le même téléphone contre l'ordinateur)
 
   function updateMsg() {
     const m = $('#msg');
@@ -397,7 +398,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     for (const s of pendingSeats(G)) {
       const mine = team() ? camp === human : opponent === '2p' || camp === human; // en équipe, tout le camp Orange est humain
       if (mine) continue;
-      due[s] = team() ? 1500 + Math.random() * 8000 : 350;
+      due[s] = team() ? 1200 + Math.random() * 2300 : 350; // l'ordinateur « réfléchit » 1 à 3,5 s ; les humains n'ont pas de limite en équipe
     }
     winKey = G.window + ':' + G.turn;
   }
@@ -511,7 +512,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     if (boards > 1) { opponent = 'ai'; $('#selMode').value = 'ai'; }
     $('#selMode').disabled = boards > 1;
     $('#clockWrap').hidden = boards > 1;
-    clockOn = boards > 1 || $('#selClock').value === '1';
+    clockOn = boards === 1 && $('#selClock').value === '1';
     // La couleur de la reine fait le camp : reine blanche = en haut (Bleu), reine noire = en bas (Orange).
     // Contre l'ordinateur (et en équipe), tu choisis ta reine, donc ton camp ; l'ordinateur prend l'autre.
     const solo = rule === 'lab' && !xm && (opponent === 'ai' || boards > 1);

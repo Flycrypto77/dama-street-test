@@ -402,7 +402,7 @@
     $('#hSetBody').innerHTML =
       seg('Décor de fête', 'fete', [['1', 'Oui'], ['0', 'Non']]) +
       seg('Prise en arrière', 'back', [['1', 'Oui'], ['0', 'Non']]) +
-      seg('Chrono 15 s', 'clock', [['0', 'Non'], ['1', 'Oui']], S.fmt === '2') +
+      seg(S.fmt === '2' ? 'Chrono 15 s (1 contre 1)' : 'Chrono 15 s', 'clock', [['0', 'Non'], ['1', 'Oui']], S.fmt === '2') +
       seg('Ta reine (Spécial)', 'queen', [['black_queen', 'Noire, en bas'], ['white_queen', 'Blanche, en haut']]) +
       '<div style="margin-top:10px">' + px('#bSnd') + px('#bFollow') + '</div>';
   }
