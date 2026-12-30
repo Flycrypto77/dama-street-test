@@ -8,13 +8,12 @@
   const $ = s => document.querySelector(s);
   const NS = 'http://www.w3.org/2000/svg';
   const LIMIT = 15000, TICK = 100;
-  const LVL = { facile: { d: 1, r: 0.35 }, moyen: { d: 3, r: 0.05 }, fort: { d: 6, r: 0 } };
   const PEBBLE = 'M-26 -3C-27 -18 -13 -27 2 -26C18 -25 27 -13 26 3C25 18 13 26 -3 26C-18 26 -25 15 -26 -3Z';
   const UI = { player2: { chip: '#chipO', n: '#nO', sub: '#subO' }, player1: { chip: '#chipB', n: '#nB', sub: '#subB' } };
   // Géométrie du dessin selon le nombre de plateaux : écart horizontal, vertical, marges, taille des pions.
   const GEO = { 1: { sx: 126, sy: 100, mx: 62, my: 62, ps: 1 }, 2: { sx: 78, sy: 92, mx: 46, my: 56, ps: 0.82 }, 3: { sx: 62, sy: 92, mx: 40, my: 56, ps: 0.72 } };
 
-  let rule = 'classic', opponent = '2p', level = 'moyen', human = 'player2', boards = 1, clockOn = false, theme = 'trottoir';
+  let rule = 'classic', opponent = '2p', level = 'facile', human = 'player2', boards = 1, clockOn = false, theme = 'trottoir';
   let G, A, geo, W, H, keys = [], legal = [], sel = null, busy = false, over = null, hist = [], last = null, els = new Map(), flashT = 0;
   let wt = 0, due = {}, winKey = '';
   // Vue 3D (Three.js + GSAP, voir src3d/) : elle ne fait qu'afficher l'état du moteur et rejouer ses coups. Sans WebGL, la vue 2D reste seule.
@@ -50,11 +49,19 @@
       })
     },
     noel: {
-      name: 'Noël',
+      name: 'Village d’hiver',
       build: c => ({
-        under: `<rect width="${c.W}" height="${c.H}" rx="26" fill="#1b2a47"/><rect width="${c.W}" height="${c.H}" rx="26" filter="url(#grain)"/><rect x="6" y="6" width="${c.W - 12}" height="${c.H - 12}" rx="22" fill="none" stroke="#c8202a" stroke-width="5" stroke-dasharray="2 16" stroke-linecap="round"/><rect x="14" y="14" width="${c.W - 28}" height="${c.H - 28}" rx="18" fill="none" stroke="#2ea05a" stroke-width="3" stroke-dasharray="2 18" stroke-linecap="round" stroke-dashoffset="9"/>`,
+        under: `<rect width="${c.W}" height="${c.H}" rx="26" fill="#1b2a47"/><rect width="${c.W}" height="${c.H}" rx="26" filter="url(#grain)"/><rect x="6" y="6" width="${c.W - 12}" height="${c.H - 12}" rx="22" fill="none" stroke="#9fe0ff" stroke-width="5" stroke-dasharray="2 16" stroke-linecap="round"/><rect x="14" y="14" width="${c.W - 28}" height="${c.H - 28}" rx="18" fill="none" stroke="#f4f8ff" stroke-width="3" stroke-dasharray="2 18" stroke-linecap="round" stroke-dashoffset="9"/>`,
         lineAttr: `filter="url(#chalk)" stroke="#f4f8ff" stroke-width="${c.b > 1 ? 3.8 : 4.5}" opacity=".92"`,
-        dot: '#ffd24a', dotR: c.b > 1 ? 5.5 : 7
+        dot: '#bfe9ff', dotR: c.b > 1 ? 5.5 : 7
+      })
+    },
+    marche: {
+      name: 'Le marché',
+      build: c => ({
+        under: `<rect width="${c.W}" height="${c.H}" rx="26" fill="#174f52"/><rect width="${c.W}" height="${c.H}" rx="26" filter="url(#grain)"/>`,
+        lineAttr: `stroke="#fff4d8" stroke-width="${c.b > 1 ? 3.8 : 4.5}" opacity=".95"`,
+        dot: '#fff4d8', dotR: c.b > 1 ? 5.5 : 7
       })
     },
     cage: {
@@ -244,7 +251,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
         warn = must.length > 0;
         if (!pend.length) text = `${campName(otherPlayer(human))} va jouer…`;
         else if (warn) text = `Prise obligatoire pour ${must.map(s => seatName(human, s)).join(' et ')}`;
-        else if (pend.length > 1) text = 'Jouez chacun un pion de votre plateau';
+        else if (pend.length > 1) text = 'Jouez chacun un pion';
         else text = pend[0] === 0 ? 'À toi : joue un pion de ton plateau' : `${seatName(human, pend[0])} : joue un pion de ton plateau`;
       } else text = `${campName(G.turn)} joue…`;
     } else if (opponent === 'ai' && G.turn !== human) text = 'L’ordinateur réfléchit…';
@@ -255,6 +262,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     }
     m.textContent = text;
     m.className = warn ? 'warn' : info ? 'info' : '';
+    holdMsg(m);
   }
 
   // Pastilles des joueurs de l'équipe qui joue : fait / en attente. Orange : Toi et Joueur 2 (humains) ; Bleu : Ordi 1 et Ordi 2.
@@ -313,13 +321,15 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     }
     $('#bUndo').disabled = busy || !hist.length;
     updateMsg(); updateSeats(); updateClock();
-    if (v3) D3.update({ G, human, followSide: opponent === '2p' && !team() ? G.turn : human, awakeWindow: CONFIG.powerFreeWindows, sel: sel && cands.length ? sel : null, selAt: sel && cands.length ? sel[sel.length - 1] : undefined,
+    if (v3) D3.update({ G, human, awakeWindow: CONFIG.powerFreeWindows, sel: sel && cands.length ? sel : null, selAt: sel && cands.length ? sel[sel.length - 1] : undefined,
       movable: [...movable], hints: hints3, targets: targets3, dim: [...dim], last: last && !sel ? last : null });
   }
 
+  // 3D plein écran : un message sur plusieurs lignes déborde vers le bas sans repousser le plateau
+  function holdMsg(m) { m.style.marginBottom = ''; if (v3 && m.offsetHeight > 37) m.style.marginBottom = (36 - m.offsetHeight) + 'px'; }
   function flash(text) {
     const m = $('#msg');
-    m.textContent = text; m.className = 'warn';
+    m.textContent = text; m.className = 'warn'; holdMsg(m);
     clearTimeout(flashT);
     flashT = setTimeout(updateMsg, 1900);
   }
@@ -337,13 +347,14 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     t.style.color = over.winner ? `var(--${SIDES[over.winner].color})` : 'var(--chalk)';
     $('#ovWhy').textContent = over.why;
     if (window.__reward) { const g = window.__reward({ gid, winner: over.winner, human, vsAI: opponent === 'ai' || boards > 1, level }); if (g) $('#ovWhy').textContent += ' ' + g; }
+    { const t = botLearns(over.winner), w = $('#ovWhy'); if (t) w.textContent += (/[.!]$/.test(w.textContent) ? '' : '.') + t; }
     $('#overlay').hidden = false;
     if (v3 && over.winner) { D3.sound('win'); D3.cheer && D3.cheer(over.winner); }
   }
 
   // Fiche des pions du mode arène : cartes avec image (touche une carte pour voir l'éveil), puis les rôles sans image.
   const STATUS = { implemented: 'Jouable', 'to-define': 'Règle à définir', planned: 'Prévu' };
-  // Cartes des personnages : une page par mode (Spécial ou Noël), avec le déplacement et le pouvoir de chacun.
+  // Cartes des personnages : une page par mode (Spécial ou Hiver), avec le déplacement et le pouvoir de chacun.
   const MOVE_BASE = 'Un pas devant ou de côté, prise par saut.';
   const LAB_CARDS = [
     ['sniper', MOVE_BASE, 'Tir de précision : prend un adversaire à 2 ou 3 points sur une ligne dégagée, sans bouger.'],
@@ -357,18 +368,18 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     ['basketteur', MOVE_BASE, 'Tir à 3 points : touche un adversaire à exactement 3 points sur une ligne, par-dessus ce qui se trouve entre les deux, sans bouger. Récompense du grade Légendaire, exclusive.']
   ];
   const XM_CARDS = [
-    ['xm-sniper', 'Père Noël lance-boules', MOVE_BASE, 'Boule de neige : prend un adversaire à 2 ou 3 points sur une ligne dégagée, sans bouger.'],
-    ['xm-lasso', 'Père Noël pistolero', MOVE_BASE, 'Deux pistolets en sucre d’orge : tire sur un ou deux adversaires collés à lui, sans bouger.'],
-    ['xm-assassin', 'Père Noël furtif', MOVE_BASE, 'Marche furtive : traverse les adversaires et prend jusqu’à 2 points. Un allié le bloque.'],
-    ['xm-elf', 'Lutin', MOVE_BASE, 'Pas de pouvoir : c’est le pion de base, en trois tenues (vert, rouge, violet).']
+    ['xm-sniper', 'Yéti lance-boules', MOVE_BASE, 'Boule de neige : prend un adversaire à 2 ou 3 points sur une ligne dégagée, sans bouger.'],
+    ['xm-lasso', 'Pingouin pistolero', MOVE_BASE, 'Deux pistolets de glace : tire sur un ou deux adversaires collés à lui, sans bouger.'],
+    ['xm-assassin', 'Renard furtif', MOVE_BASE, 'Marche furtive : traverse les adversaires et prend jusqu’à 2 points. Un allié le bloque.'],
+    ['xm-elf', 'Bonhomme de neige', MOVE_BASE, 'Pas de pouvoir : c’est le pion de base, en trois tenues (bonnet, casquette, casque audio).']
   ];
   const card = (img, alt, name, move, power, extra = '') => `<button class="pc" type="button" ${extra} aria-pressed="false"><span class="pic"><img src="${img}" alt="${alt}" loading="lazy"><i class="st">${extra ? 'Endormi' : ''}</i></span><b>${name}</b><span class="sm"><strong>Déplacement :</strong> ${move}</span><span class="sm"><strong>Pouvoir :</strong> ${power}</span></button>`;
   function showRoles(kind) {
     kind = kind || 'lab';
     const mini = type => `<svg class="piece orange power" viewBox="-32 -32 64 64" width="44" height="44" aria-hidden="true"><path class="body" d="${PEBBLE}"/><g class="glyph" transform="scale(.95)">${GLYPHS[type] || ''}</g></svg>`;
     if (kind === 'noel') {
-      $('#roTitle').textContent = 'Les personnages de Noël';
-      $('#roIntro').textContent = 'Les Pères Noël et les lutins se déplacent comme au Classique. Chaque Père Noël a en plus son pouvoir, qui s’éveille après le premier coup. Quand un jeton arrive au bout du plateau, il devient une dame classique.';
+      $('#roTitle').textContent = 'Les personnages de l’hiver';
+      $('#roIntro').textContent = 'Le Yéti, le Pingouin, le Renard et les bonshommes de neige se déplacent comme au Classique. Les trois premiers ont en plus un pouvoir, qui s’éveille après le premier coup. Quand un jeton arrive au bout du plateau, il devient une dame classique.';
       $('#rolesGal').innerHTML = XM_CARDS.map(([img, name, mv, pw]) => card(`art/${img}.webp`, name, name, mv, pw)).join('');
       $('#rolesGal').querySelectorAll('.pc').forEach(b => b.style.cursor = 'default');
       $('#rolesList').innerHTML = '';
@@ -385,7 +396,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
         btn.querySelector('.st').textContent = on ? 'Éveillé' : 'Endormi';
       }));
       $('#rolesList').innerHTML = `<li class="role">${mini('soldier')}<div><b>Soldat</b><span>Le pion de base : un pas devant ou de côté, prise par saut. Pas de pouvoir.</span></div></li>`
-        + `<li><h3 style="margin:16px 0 4px">Décor « Village de Noël »</h3><p style="color:var(--muted);font-size:13px;margin:0 0 6px">Choisis ce décor dans les options du mode Spécial : les Pères Noël équipés jouent avec leurs pouvoirs, et un lutin prend chaque place libre. Le lance-boules est offert, les autres sont à la boutique.</p><div class="gal">${XM_CARDS.slice(0, 3).map(([img, name, mv, pw]) => card(`art/${img}.webp`, name, name, mv, pw)).join('')}</div></li>`;
+        + `<li><h3 style="margin:16px 0 4px">Décor « Village d’hiver »</h3><p style="color:var(--muted);font-size:13px;margin:0 0 6px">Choisis ce décor dans les options du mode Spécial : les personnages d’hiver équipés jouent avec leurs pouvoirs, et un bonhomme de neige prend chaque place libre. Le Yéti est offert, les autres sont à la boutique.</p><div class="gal">${XM_CARDS.slice(0, 3).map(([img, name, mv, pw]) => card(`art/${img}.webp`, name, name, mv, pw)).join('')}</div></li>`;
     }
     $('#roles').hidden = false;
   }
@@ -428,16 +439,56 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     if (sel && !legal.some(m => matches(m, sel))) sel = null;
   }
 
+  /* ---------- Le cerveau du niveau Fort ----------
+     Il réfléchit dans ia-worker.js (à défaut, ici même et plus vite) et garde sa mémoire sur le téléphone (clé « dama-ia »). */
+  let brain = newMemory(), worker = null, asked = 0, waiting = null, played = [];
+  try { const b = JSON.parse(localStorage.getItem('dama-ia') || 'null'); if (b && b.v === 1) brain = { ...brain, ...b }; } catch (e) { /* mémoire illisible : on repart de zéro */ }
+  const saveBrain = () => { try { localStorage.setItem('dama-ia', JSON.stringify(brain)); } catch (e) { /* stockage plein ou indisponible */ } };
+  const vsFort = () => level === 'fort' && (opponent === 'ai' || boards > 1);
+  try {
+    worker = new Worker('ia-worker.js');
+    worker.onerror = () => { worker = null; if (waiting) waiting.now(); };
+    worker.onmessage = e => {
+      const d = e.data;
+      if (d.kind === 'study') { brain.l = d.l; brain.b = d.b; saveBrain(); return; }
+      if (waiting && waiting.id === d.id) waiting.done(d.m);
+    };
+  } catch (e) { worker = null; }
+  function askBot(seat, cb) {
+    if (level !== 'fort') { cb(chooseLevelMove(G, level, seat, keys)); return; }
+    const state = G, id = ++asked;
+    const done = m => { if (!waiting || waiting.id !== id) return; clearTimeout(waiting.t); waiting = null; if (G === state && !over) cb(m); };
+    const now = () => done(chooseStrongMove(state, seat, keys, brain, { ms: 160 }));
+    waiting = { id, done, now, t: setTimeout(now, 4000) }; // sans réponse au bout de 4 s, il joue ici
+    if (worker) worker.postMessage({ kind: 'move', id, state, seat, keys, mem: brain }); else now();
+  }
+  // Chaque coup d'une partie contre Fort est noté : les habitudes du joueur d'un côté, les coups du bot de l'autre.
+  function noteMove(s, m) {
+    if (!vsFort()) return;
+    const seat = s.players[s.turn].tokens.find(t => t.id === m.tokenId).seat;
+    played.push({ s, m, seat, bot: s.turn !== human, sig: moveSig(m) });
+  }
+  function botLearns(winner) {
+    if (!vsFort() || !winner || !played.length) return '';
+    for (const p of played) if (!p.bot) rememberMove(brain, p.s, p.m);
+    const mine = played.filter(p => p.bot).map(({ s, seat, sig }) => ({ s, seat, sig })), lost = winner === human;
+    const r = learnGame(brain, boards, played.filter(p => p.bot).map(p => quickKey(applyMove(p.s, p.m))), lost);
+    if (!lost) keepLine(brain, mine); else if (worker) worker.postMessage({ kind: 'study', id: ++asked, mem: brain, played: mine });
+    played = []; saveBrain();
+    if (r.now > r.before) return ` Le bot a retenu ta partie : il passe au cran ${r.now} sur ${FORT_MAX}.`;
+    if (r.now < r.before) return ` Le bot redescend au cran ${r.now} sur ${FORT_MAX}.`;
+    return lost ? ` Le bot est à son maximum : cran ${FORT_MAX}. Respect !` : ` Bot au cran ${r.now} sur ${FORT_MAX}.`;
+  }
+
   function tick() {
-    if (!G || over || busy || paused()) return;
+    if (!G || over || busy || waiting || paused() || (v3 && D3.introBusy())) return; // le chrono et l'ordinateur attendent que la caméra soit posée
     wt += TICK;
     for (const s of Object.keys(due)) {
       if (wt >= due[s]) {
         delete due[s];
         const seat = +s;
         if (!pendingSeats(G).includes(seat)) continue;
-        const L = LVL[level], m = chooseMove(G, L.d, L.r, seat, keys);
-        if (m) play(m); else { doHuff(seat, 'Joueur bloqué'); afterState(); render(); }
+        askBot(seat, m => { if (m) play(m); else { doHuff(seat, 'Joueur bloqué'); afterState(); render(); } });
         return;
       }
     }
@@ -486,28 +537,28 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     }));
     $('#team').hidden = false;
   }
-  // Noël : les mêmes pouvoirs, habillés pour les fêtes
+  // Hiver : les mêmes pouvoirs, habillés pour la neige (noms internes d'origine : xmas, noel, xm-…)
   const XM_INFO = {
-    soldier: ['Lutin', 'un pas, prise par saut'],
-    sniper: ['Père Noël lance-boules', 'lance une boule de neige sur un adverse à 2 ou 3 points, sans bouger (cible cerclée en rouge)'],
-    lasso: ['Père Noël pistolero', 'tire avec ses pistolets en sucre d’orge sur un ou deux adverses collés à lui, sans bouger'],
-    phantom_assassin: ['Père Noël furtif', 'se glisse à travers les adverses et prend jusqu’à 2 points']
+    soldier: ['Bonhomme de neige', 'un pas, prise par saut'],
+    sniper: ['Yéti lance-boules', 'lance une boule de neige sur un adverse à 2 ou 3 points, sans bouger (cible cerclée en rouge)'],
+    lasso: ['Pingouin pistolero', 'tire avec ses pistolets de glace sur un ou deux adverses collés à lui, sans bouger'],
+    phantom_assassin: ['Renard furtif', 'se glisse à travers les adverses et prend jusqu’à 2 points']
   };
   const xmasInfo = (info, type) => (G && G.xmas && XM_INFO[type]) ? { ...info, label: XM_INFO[type][0], name: XM_INFO[type][0], hint: XM_INFO[type][1] } : info;
-  let gid = 0;
+  let gid = 0, seen3 = '';
   function newGame() {
     gid++;
-    const decor = rule === 'arena' || rule === 'lab'; // Arène et Spécial ont les décors ; Noël a le sien
-    // Noël = Classique en décor de fête, sans pouvoirs. Les Pères Noël à pouvoirs jouent en Spécial, décor « Village de Noël ».
-    const xmPlain = rule === 'noel', xm = rule === 'lab' && $('#selTheme').value === 'noel';
+    const decor = rule === 'arena' || rule === 'lab'; // Arène et Spécial ont les décors ; Hiver a le sien
+    // Hiver = Classique dans la neige, sans pouvoirs. Les personnages d'hiver à pouvoirs jouent en Spécial, décor « Village d'hiver ».
+    const xmPlain = rule === 'noel', veg = rule === 'marche', xm = rule === 'lab' && $('#selTheme').value === 'noel';
     $('#bRoles').hidden = rule !== 'lab';
     $('#bTeam').hidden = (rule !== 'lab' && rule !== 'arena') || xm;
     $('#bView').hidden = !(can3d && rule === 'classic');
     if (can3d && v3 !== (rule === 'classic' ? userView : true)) setView(rule === 'classic' ? userView : true, false);
     $('#themeWrap').hidden = !decor;
-    $('#modeTag').hidden = rule !== 'lab' && !xmPlain;
-    $('#modeTag').textContent = xmPlain ? 'Noël' : xm && +$('#selFmt').value < 2 ? 'Spécial · Noël' : 'Spécial'; // à deux plateaux, étiquette courte : les pastilles de score ont besoin de la place
-    theme = xmPlain || xm ? 'noel' : decor && !(rule === 'arena' && $('#selTheme').value === 'noel') ? $('#selTheme').value : 'trottoir';
+    $('#modeTag').hidden = rule !== 'lab' && !xmPlain && !veg;
+    $('#modeTag').textContent = veg ? 'Marché' : xmPlain ? 'Hiver' : 'Spécial'; // étiquette courte : les pastilles de score ont besoin de la place
+    theme = veg ? 'marche' : xmPlain || xm ? 'noel' : decor && !(rule === 'arena' && $('#selTheme').value === 'noel') ? $('#selTheme').value : 'trottoir';
     boards = +$('#selFmt').value;
     if (boards > 1) { opponent = 'ai'; $('#selMode').value = 'ai'; }
     $('#selMode').disabled = boards > 1;
@@ -519,20 +570,29 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     $('#queenWrap').hidden = !solo;
     human = solo && $('#selQ2').value === 'white_queen' ? 'player1' : 'player2';
     buildBoard();
-    // les Pères Noël équipés dans la collection jouent ; sinon un lutin prend la place (par défaut : le lance-boules offert)
+    { const scene3 = [rule, theme, boards].join(); if (v3) D3.intro(scene3 === seen3); seen3 = scene3; } // le décor d'abord, puis la caméra descend sur le plateau (plus court pour une revanche)
+    // les personnages d'hiver équipés dans la collection jouent ; sinon un bonhomme de neige prend la place (par défaut : le Yéti offert)
     let eq; try { eq = JSON.parse(localStorage.getItem('dama-equip')); } catch (e) { eq = null; }
     if (!Array.isArray(eq)) eq = ['xm-sniper'];
     const XM_LOAD = [['xm-sniper', 'sniper'], ['xm-lasso', 'lasso'], ['xm-assassin', 'phantom_assassin']].map(([id, t]) => eq.includes(id) ? t : 'soldier').concat(['soldier', 'soldier', 'soldier']);
     const loads = xm ? { player1: XM_LOAD, player2: XM_LOAD } : { player1: crewLoad('player1'), player2: crewLoad('player2') };
-    if (xm) G = { ...createLabState(boards, { player1: 'black_queen', player2: 'black_queen' }, loads), xmas: true }; // Noël : dame classique pour les deux camps
+    if (xm) G = { ...createLabState(boards, { player1: 'black_queen', player2: 'black_queen' }, loads), xmas: true }; // Hiver : dame classique pour les deux camps
     else if (rule === 'lab') G = createLabState(boards, {}, loads);
-    else if (xmPlain) { // règles du Classique, six lutins par camp, aucun pouvoir
-      const elves = Array(6).fill('soldier');
-      G = { ...createState('classic', { boards, loadouts: { player1: elves, player2: elves } }), skins: true, xmas: true };
+    else if (xmPlain) { // règles du Classique, six bonshommes de neige par camp, aucun pouvoir
+      const snowmen = Array(6).fill('soldier');
+      G = { ...createState('classic', { boards, loadouts: { player1: snowmen, player2: snowmen } }), skins: true, xmas: true };
+    }
+    else if (veg) { // règles du Classique, des légumes à la place des pions
+      const crops = Array(6).fill('soldier');
+      G = { ...createState('classic', { boards, loadouts: { player1: crops, player2: crops } }), skins: true, veg: true };
     }
     else if (rule === 'arena') G = { ...createState('classic', { boards, loadouts: loads }), skins: true }; // règles du Classique, pions en personnages
     else G = createState('classic', { boards });
     if ($('#selBack').value === '0') G = { ...G, noBack: true };
+    waiting = null; played = [];
+    // Fort : le perdant commence la partie suivante (celui qui commence a un avantage)
+    const botFirst = vsFort() && brain.last[boards] === 'perdu';
+    if (vsFort()) G = { ...G, turn: botFirst ? otherPlayer(human) : human };
     keys = [positionKey(G)];
     hist = []; sel = null; last = null; busy = false; over = null; winKey = '';
     $('#overlay').hidden = true;
@@ -540,11 +600,13 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     setLabels();
     afterState();
     render();
-    if (xmPlain) flash(opponent === 'ai' || boards > 1 ? 'Noël : tu joues les Orange, en bas' : 'Orange : en bas · Bleu : en haut');
-    else if (xm) flash(opponent === 'ai' || boards > 1 ? 'Village de Noël : tu joues les Orange, en bas' : 'Orange : en bas · Bleu : en haut');
+    if (xmPlain) flash(opponent === 'ai' || boards > 1 ? 'Hiver : tu joues les Orange, en bas' : 'Orange : en bas · Bleu : en haut');
+    else if (veg) flash(opponent === 'ai' || boards > 1 ? 'Marché : à toi la tomate, la patate et la carotte, en bas' : 'Orange : en bas · Bleu : en haut');
+    else if (xm) flash(opponent === 'ai' || boards > 1 ? 'Village d’hiver : tu joues les Orange, en bas' : 'Orange : en bas · Bleu : en haut');
     else if (rule === 'lab') {
       flash(solo ? (human === 'player1' ? 'Reine blanche : tu joues en haut (Bleu)' : 'Reine noire : tu joues en bas (Orange)') : 'Orange : reine noire, en bas · Bleu : reine blanche, en haut');
     }
+    if (vsFort()) flash(`Fort, cran ${rankOf(brain, boards)} sur ${FORT_MAX} · ${botFirst ? 'le bot commence' : 'tu commences'}`);
   }
 
   /* ---------- Effets de prise ----------
@@ -777,6 +839,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     animate(m, () => {
       if (!(team() || clockOn)) hist.push(before);
       const pid = G.turn, was = G.players[pid].tokens.find(t => t.id === m.tokenId);
+      noteMove(G, m);
       G = applyMove(G, m);
       const now = G.players[pid].tokens.find(t => t.id === m.tokenId);
       keys.push(positionKey(G));
@@ -825,6 +888,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     let s;
     do { s = hist.pop(); } while (opponent === 'ai' && s.state.turn !== human && hist.length);
     G = s.state; keys = s.keys; last = s.last; sel = null; over = null; winKey = '';
+    waiting = null; played = played.filter(p => p.s.window < G.window);
     $('#overlay').hidden = true;
     afterState(); render();
   }
@@ -845,22 +909,16 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     document.body.classList.toggle('v3', v3);
     if (D3 && D3.isReady()) D3.setActive(v3);
     $('#bView').textContent = v3 ? 'Vue 2D' : 'Vue 3D';
-    for (const id of ['#bRecenter', '#bSnd', '#bFollow']) $(id).hidden = !v3;
+    $('#bSnd').hidden = !v3;
     if (save) try { localStorage.setItem('dames-vue', v3 ? '3d' : '2d'); } catch (e) { /* mémoire indisponible : sans importance */ }
     if (G) { buildBoard(); render(); }
   }
   let pref = '3d';
   try { pref = localStorage.getItem('dames-vue') || '3d'; } catch (e) { /* idem */ }
   userView = pref !== '2d';
-  const can3d = !!D3 && D3.supported() && D3.init($('#stage3d'), { onNode: n => onNode(n) });
+  const can3d = !!D3 && D3.supported() && D3.init($('#stage3d'), { onNode: n => onNode(n), safe: $('#stage3d').parentElement });
   $('#bView').addEventListener('click', () => setView(!v3));
-  // réglages propres à la 3D : recentrer la caméra, son, qualité graphique
-  $('#bRecenter').addEventListener('click', () => D3.recenter());
-  { const bf = $('#bFollow'); let on = false;
-    try { on = localStorage.getItem('dama-follow') === '1'; } catch (e) { /* stockage indisponible */ }
-    const apply = () => { bf.textContent = on ? 'Vue pion : oui' : 'Vue pion : non'; bf.setAttribute('aria-pressed', String(on)); D3.setFollow && D3.setFollow(on); };
-    bf.addEventListener('click', () => { on = !on; try { localStorage.setItem('dama-follow', on ? '1' : '0'); } catch (e) { /* ignoré */ } apply(); if (window.__closeMenu) window.__closeMenu(); });
-    window.__followInit = apply; }
+  // réglages propres à la 3D : son, qualité graphique
   const showSnd = () => { $('#bSnd').textContent = D3.isMuted() ? 'Son : non' : 'Son : oui'; };
   $('#bSnd').addEventListener('click', () => { D3.setMuted(!D3.isMuted()); showSnd(); });
   if (can3d) { showSnd(); D3.setQuality('high'); } // qualité haute en permanence
@@ -871,7 +929,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
     btn.addEventListener('click', () => setMenu(!menu.classList.contains('open')));
     scrim.addEventListener('click', () => setMenu(false));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
-    for (const id of ['#bNew', '#bUndo', '#bRules', '#bRoles', '#bTeam', '#bView', '#bRecenter']) $(id).addEventListener('click', () => setMenu(false)); }
+    for (const id of ['#bNew', '#bUndo', '#bRules', '#bRoles', '#bTeam', '#bView']) $(id).addEventListener('click', () => setMenu(false)); }
   $('#bNew').addEventListener('click', newGame);
   $('#bUndo').addEventListener('click', undo);
   $('#ovAgain').addEventListener('click', newGame);
@@ -903,7 +961,7 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
       rule = o.rule; $('#selRule').value = rule;
       $('#selFmt').value = String(o.fmt || 1);
       opponent = o.mode || 'ai'; $('#selMode').value = opponent;
-      level = o.level || level; $('#selLvl').value = level;
+      level = o.level || level; $('#selLvl').value = level; seen3 = ''; // depuis l'accueil : le décor en entier
       if (o.theme) $('#selTheme').value = o.theme;
       if (o.view && can3d) { userView = o.view !== '2d'; try { localStorage.setItem('dames-vue', userView ? '3d' : '2d'); } catch (e) { /* ignoré */ } }
       newGame();
@@ -916,6 +974,6 @@ ${sk.custom || `<g fill="none" stroke-linecap="round" stroke-linejoin="round" ${
   };
 
   setInterval(tick, TICK);
-  if (can3d && pref !== '2d') { v3 = true; document.body.classList.add('v3'); D3.setActive(true); $('#bView').textContent = 'Vue 2D'; for (const id of ['#bRecenter', '#bSnd', '#bFollow']) $(id).hidden = false; window.__followInit && window.__followInit(); }
+  if (can3d && pref !== '2d') { v3 = true; document.body.classList.add('v3'); D3.setActive(true); $('#bView').textContent = 'Vue 2D'; $('#bSnd').hidden = false; }
   newGame();
 })();

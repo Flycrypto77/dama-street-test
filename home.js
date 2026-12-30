@@ -22,7 +22,7 @@
   };
   if (P.v < 3) { P.pts = 0; P.dm = 0; } // nouvelle économie : plus de DM gratuits, points de grade à zéro
   if (P.v < 4) { P.v = 4; store.set('dama-boutique', []); store.set('dama-equip', ['xm-sniper']); store.set('dama-profil', P); } // achats d'essai de l'ancienne boutique remis à zéro (ils n'avaient pas coûté de DM)
-  const S0 = { mode: 'ai', fmt: '1', level: 'moyen', theme: 'cage', back: '1', clock: '0', queen: 'black_queen', card: 0, fete: '1', view: '3d' };
+  const S0 = { mode: 'ai', fmt: '1', level: 'facile', theme: 'cage', back: '1', clock: '0', queen: 'black_queen', card: 0, fete: '1', view: '3d' };
   const S = Object.assign({}, S0), rs = plain(store.get('dama-accueil', {}));
   for (const k of Object.keys(S0)) if (typeof rs[k] === typeof S0[k] && (typeof rs[k] !== 'string' || /^[\w-]{1,24}$/.test(rs[k]))) S[k] = rs[k]; // même type et mots simples seulement
   S.card = clampInt(S.card, 0, 20, 0);
@@ -55,6 +55,7 @@
   const palStart = (g, k) => { const c = GRADES[g], n = GRADES[g + 1]; return n ? c.at + Math.round((n.at - c.at) * k / 3) : c.at; };
   function rewardText(g, k) {
     const x = GRADES[g];
+    if (g === 1 && k === 0) return `Médaille Vétéran + la carte Marché + ${GRADE_BONUS[g]} points bonus`;
     if (k === 0 && GRADE_BONUS[g]) return `Médaille ${x.n} + ${GRADE_BONUS[g]} points bonus`;
     if (g === 4 && k === 0) return 'Médaille Maître + le personnage Skateur (style)';
     if (g === 5 && k === 0) return 'Médaille Grand Maître + le personnage Grand Maître (retour arrière)';
@@ -101,15 +102,8 @@
     return s;
   };
 
-  /* ---------- Décor de fête : neige qui tombe, guirlande lumineuse, boules ---------- */
+  /* ---------- Neige qui tombe sur l'accueil (réglage « fete » : nom d'origine, gardé pour ne pas perdre le choix des joueurs) ---------- */
   const fx = document.createElement('canvas'); fx.id = 'hSnow'; home.prepend(fx);
-  const gar = document.createElement('div'); gar.className = 'hGar';
-  { const W = 400, cols = ['#ff3b3b', '#ffd24a', '#3bd16f', '#4fb8ff', '#ff7ad9'];
-    let bulbs = '';
-    for (let i = 0; i <= 16; i++) { const x = i * W / 16, y = 14 + Math.sin(i / 16 * Math.PI * 4) * 0 + (i % 2 ? 7 : 0) + Math.abs(Math.sin(i / 16 * Math.PI)) * 6; bulbs += `<circle class="bu" style="animation-delay:${(i % 5) * .35}s" cx="${x}" cy="${y + 4}" r="4.6" fill="${cols[i % 5]}"/>`; }
-    gar.innerHTML = `<svg viewBox="0 0 ${W} 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 12 Q50 34 100 14 T200 14 T300 14 T400 12" fill="none" stroke="#12301f" stroke-width="3"/>${bulbs}</svg>
-<i class="bauble b1"></i><i class="bauble b2"></i><i class="bauble b3"></i>`; }
-  home.prepend(gar);
   function paintFete() { home.classList.toggle('fete', S.fete !== '0'); saveS(); }
   paintFete();
   let flakes = [], raf = 0, fW = 0, fH = 0, fctx = fx.getContext('2d');
@@ -132,15 +126,21 @@
   const MODES = [
     { id: 'classic', rule: 'classic', name: 'Classique', text: 'Les règles de base : saute, mange et deviens dame.', img: 'art/home-classic.webp' },
     { id: 'arena', rule: 'arena', name: 'Arène', text: 'Mêmes règles, dans une cage, un stade ou la rue. Le public est là !', img: 'art/home-arena.webp', tag: 'Décors' },
-    { id: 'lab', rule: 'lab', name: 'Spécial', text: 'Pouvoirs, reines et tirs à distance. Nouveau décor : le village de Noël.', img: 'art/joker-awake-card.webp', tag: 'Nouveau' },
-    { id: 'noel', rule: 'noel', name: 'Noël', text: 'Les règles du Classique, avec les lutins dans un village enneigé.', img: 'art/home-noel.webp', tag: 'Fêtes' }
+    { id: 'lab', rule: 'lab', name: 'Spécial', text: 'Pouvoirs, reines et tirs à distance. Le Joker lance même de la dynamite !', img: 'art/joker-awake-card.webp', tag: 'Pouvoirs' },
+    { id: 'noel', rule: 'noel', name: 'Hiver', text: 'Les règles du Classique, avec des bonshommes de neige dans un village enneigé.', img: 'art/home-noel.webp', tag: 'Hiver' },
+    { id: 'marche', rule: 'marche', name: 'Marché', text: 'La tomate, la patate et la carotte défient l’aubergine, l’oignon et le brocoli. Règles du Classique.', img: 'art/home-marche.webp', tag: 'Nouveau', at: 500, grade: 'Vétéran' }
   ];
+  const shut = m => !!m.at && P.pts < m.at; // carte à débloquer avec les points de grade
   const car = $('#hCar'), dots = $('#hDots');
-  car.innerHTML = MODES.map((m, i) => `<article class="hCard${m.lock ? ' lock' : ''}" data-i="${i}" style="--bg:${m.img ? `url(${m.img})` : m.bg}">${m.tag ? `<span class="hTag">${m.tag}</span>` : ''}<h2>${m.name}</h2><div class="hAct">${m.lock ? '' : '<button class="hOpt" type="button" aria-label="Options de la partie"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>'}<button class="hPlay" type="button">${m.lock ? 'Bientôt' : 'Jouer'}</button></div></article>`).join('');
+  car.innerHTML = MODES.map((m, i) => `<article class="hCard${m.lock ? ' lock' : ''}" data-i="${i}" style="--bg:${m.img ? `url(${m.img})` : m.bg}">${m.tag ? `<span class="hTag">${m.tag}</span>` : ''}<h2>${m.name}</h2>${m.at ? '<p class="hNeed"></p>' : ''}<div class="hAct">${m.lock ? '' : '<button class="hOpt" type="button" aria-label="Options de la partie"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>'}<button class="hPlay" type="button">${m.lock ? 'Bientôt' : 'Jouer'}</button></div></article>`).join('');
   dots.innerHTML = MODES.map(() => '<i></i>').join('');
   const cards = [...car.children];
   let cur = Math.min(S.card, MODES.length - 1);
 
+  function paintLocks() {
+    MODES.forEach((m, i) => { if (!m.at) return; const k = shut(m), c = cards[i]; c.classList.toggle('lock', k); c.querySelector('.hPlay').textContent = k ? '🔒 Bloqué' : 'Jouer'; c.querySelector('.hNeed').textContent = `Grade ${m.grade} : encore ${dmFmt(Math.max(0, m.at - P.pts))} points`; });
+  }
+  paintLocks();
   function focusCard(i) {
     cur = i; S.card = i;
     cards.forEach((c, k) => c.classList.toggle('on', k === i));
@@ -158,6 +158,7 @@
   window.addEventListener('resize', () => { if (!home.hidden) { padCar(); toCard(cur, false); } });
   const toCard = (i, smooth) => { const c = cards[i]; if (c) car.scrollTo({ left: c.offsetLeft - (car.clientWidth - c.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' }); };
   cards.forEach((c, i) => c.addEventListener('click', e => {
+    if (shut(MODES[i]) && e.target.closest('.hPlay')) { toast(`Se débloque au grade ${MODES[i].grade} : encore ${dmFmt(MODES[i].at - P.pts)} points à gagner`); return; }
     if (e.target.closest('.hPlay')) { play(MODES[i]); return; }
     if (e.target.closest('.hOpt')) { openPrep(i); return; }
     if (i !== cur) { toCard(i, true); focusCard(i); saveS(); }
@@ -165,19 +166,21 @@
 
   /* ---------- Options rapides sous les cartes ---------- */
   const seg = (label, key, opts, off) => `<div class="hRow"><span>${label}</span><div class="hSeg">${opts.map(([v, t]) => `<button type="button" class="seg" data-k="${key}" data-v="${v}" aria-pressed="${String(S[key]) === v}"${off ? ' disabled' : ''}>${t}</button>`).join('')}</div></div>`;
+  const LEVEL_TEXT = { facile: 'Pour découvrir : le bot laisse passer beaucoup de choses.', moyen: 'Partie équilibrée : le bot fait attention, mais il se trompe parfois.', fort: 'Il retient ta façon de jouer et ses erreurs. Il monte d’un cran chaque fois que tu le bats, et le perdant commence la partie suivante.' };
+  const fortRank = () => { const b = plain(store.get('dama-ia', {})), r = plain(b.rank)[S.fmt]; return r >= 1 && r <= 10 ? r : 3; };
   let prepI = 0;
   function paintPrep() {
     const m = MODES[prepI], two = S.fmt === '2';
     let t = seg('Format', 'fmt', [['1', '1 contre 1'], ['2', '2 contre 2']]);
     t += seg('Contre', 'mode', [['ai', 'Ordinateur'], ['2p', '2 joueurs']], two);
     if (two) t += '<p class="hDsub">2 contre 2 : toi et un ami sur le même téléphone (un plateau chacun) contre 2 ordinateurs. Tu peux aussi jouer les deux plateaux seul.</p>';
-    if (two || S.mode === 'ai') t += seg('Niveau', 'level', [['facile', 'Facile'], ['moyen', 'Moyen'], ['fort', 'Fort']]);
+    if (two || S.mode === 'ai') t += seg('Niveau', 'level', [['facile', 'Facile'], ['moyen', 'Moyen'], ['fort', 'Fort']]) + `<p class="hDsub">${LEVEL_TEXT[S.level] || ''}${S.level === 'fort' ? ` Il est au cran ${fortRank()} sur 10.` : ''}</p>`;
     if (m.rule === 'classic') t += seg('Vue', 'view', [['3d', '3D'], ['2d', '2D']]);
-    if (m.rule === 'arena' || m.rule === 'lab') t += seg('Décor', 'theme', [['cage', 'Cage'], ['stade', 'Stade'], ['trottoir', 'Street']].concat(m.rule === 'lab' ? [['noel', 'Noël']] : []));
+    if (m.rule === 'arena' || m.rule === 'lab') t += seg('Décor', 'theme', [['cage', 'Cage'], ['stade', 'Stade'], ['trottoir', 'Street']].concat(m.rule === 'lab' ? [['noel', 'Hiver']] : []));
     const acts = [];
     if (m.rule === 'arena' || m.rule === 'lab') acts.push(['team', 'Équipe']);
     if (m.rule === 'lab') acts.push(['roles', 'Pions']);
-    if (acts.length) t += `<div class="hRow"><span>Personnages</span><div class="hSeg">${acts.map(([a, n]) => `<button type="button" class="seg" data-act="${a}" aria-pressed="false">${n}</button>`).join('')}</div></div>`;
+    if (acts.length) t += `<div class="hRow"><span>Persos</span><div class="hSeg">${acts.map(([a, n]) => `<button type="button" class="seg" data-act="${a}" aria-pressed="false">${n}</button>`).join('')}</div></div>`;
     $('#hPrepBody').innerHTML = t;
   }
   function openPrep(i) {
@@ -202,13 +205,13 @@
   function toast(t) { const el = $('#hToast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600); }
   function play(m) {
     $('#selBack').value = S.back; $('#selClock').value = S.clock; $('#selQ2').value = S.queen;
-    game.start({ rule: m.rule, fmt: S.fmt, mode: S.fmt === '2' ? 'ai' : S.mode, level: S.level, theme: m.rule === 'noel' ? undefined : (m.rule === 'arena' && S.theme === 'noel' ? 'trottoir' : S.theme), view: m.rule === 'classic' ? S.view : undefined });
+    game.start({ rule: m.rule, fmt: S.fmt, mode: S.fmt === '2' ? 'ai' : S.mode, level: S.level, theme: m.rule === 'noel' || m.rule === 'marche' ? undefined : (m.rule === 'arena' && S.theme === 'noel' ? 'trottoir' : S.theme), view: m.rule === 'classic' ? S.view : undefined });
     hide();
   }
   function hide() { home.hidden = true; game.resume(); }
   function show() {
     if (window.__closeMenu) window.__closeMenu();
-    home.hidden = false; game.pause(); paintProfile(); focusCard(cur);
+    home.hidden = false; game.pause(); paintProfile(); paintLocks(); focusCard(cur);
     requestAnimationFrame(() => { padCar(); toCard(cur, false); });
   }
   window.__home = { show, hide };
@@ -216,7 +219,7 @@
 
   /* ---------- Barre du bas ---------- */
   $('#hRules').addEventListener('click', () => { $('#rules').hidden = false; });
-  // Équipe : Arène et Spécial. Pions : Spécial et Noël. Depuis un autre mode, on saute à la bonne carte.
+  // Équipe : Arène et Spécial. Pions : Spécial et Hiver. Depuis un autre mode, on saute à la bonne carte.
   function openTeam(rule) {
     const i = MODES.findIndex(m => m.rule === rule); if (i >= 0 && i !== cur) { toCard(i, false); focusCard(i); saveS(); }
     game.crew(rule);
@@ -230,16 +233,16 @@
   $('#hTeam').addEventListener('click', () => openTeam(MODES[cur].rule === 'arena' ? 'arena' : 'lab'));
   /* ---------- Boutique et collection ----------
      SHOP_OPEN = false : la boutique redevient « bientôt » (un seul réglage pour la refermer).
-     Les pièces et les achats restent sur le téléphone (localStorage). Les Pères Noël équipés
-     (clé « dama-equip ») sont ceux qui jouent en mode Noël ; les autres places sont prises par des lutins. */
+     Les pièces et les achats restent sur le téléphone (localStorage). Les personnages d'hiver équipés
+     (clé « dama-equip ») sont ceux qui jouent dans le Village d'hiver ; les autres places sont prises par des bonshommes de neige. */
   const SHOP_OPEN = true;
-  const EVENT_END = new Date(2027, 0, 6, 23, 59, 59); // fin de l'événement Noël (affichage seulement)
+  const EVENT_END = new Date(2027, 1, 28, 23, 59, 59); // fin de l'événement Hiver (affichage seulement)
   const MV = 'Un pas devant ou de côté, prise par saut.';
   const CAT = [
-    { id: 'xm-sniper', set: 'noel', pere: true, name: 'Père Noël lance-boules', img: 'art/xm-sniper.webp', price: 0, gift: true, short: 'Boules de neige à 2 ou 3 points', move: MV, power: 'Boule de neige : prend un adversaire à 2 ou 3 points sur une ligne dégagée, sans bouger.' },
-    { id: 'xm-lasso', set: 'noel', pere: true, name: 'Père Noël pistolero', img: 'art/xm-lasso.webp', price: 1200, short: 'Deux pistolets en sucre d’orge', move: MV, power: 'Deux pistolets en sucre d’orge : tire sur un ou deux adversaires collés à lui, sans bouger.' },
-    { id: 'xm-assassin', set: 'noel', pere: true, name: 'Père Noël furtif', img: 'art/xm-assassin.webp', price: 1200, short: 'Traverse les adversaires', move: MV, power: 'Marche furtive : traverse les adversaires et prend jusqu’à 2 points. Un allié le bloque.' },
-    { id: 'xm-elf', set: 'noel', name: 'Les lutins', img: 'art/xm-elf.webp', price: 0, base: true, short: 'Pion de base, 3 tenues', move: MV, power: 'Pas de pouvoir : c’est le pion de base, en trois tenues (vert, rouge, violet).' },
+    { id: 'xm-sniper', set: 'noel', pere: true, name: 'Yéti lance-boules', img: 'art/xm-sniper.webp', price: 0, gift: true, short: 'Boules de neige à 2 ou 3 points', move: MV, power: 'Boule de neige : prend un adversaire à 2 ou 3 points sur une ligne dégagée, sans bouger.' },
+    { id: 'xm-lasso', set: 'noel', pere: true, name: 'Pingouin pistolero', img: 'art/xm-lasso.webp', price: 1200, short: 'Deux pistolets de glace', move: MV, power: 'Deux pistolets de glace : tire sur un ou deux adversaires collés à lui, sans bouger.' },
+    { id: 'xm-assassin', set: 'noel', pere: true, name: 'Renard furtif', img: 'art/xm-assassin.webp', price: 1200, short: 'Traverse les adversaires', move: MV, power: 'Marche furtive : traverse les adversaires et prend jusqu’à 2 points. Un allié le bloque.' },
+    { id: 'xm-elf', set: 'noel', name: 'Les bonshommes de neige', img: 'art/xm-elf.webp', price: 0, base: true, short: 'Pion de base, 3 tenues', move: MV, power: 'Pas de pouvoir : c’est le pion de base, en trois tenues (bonnet, casquette, casque audio).' },
     { id: 'lab-sniper', set: 'lab', name: 'Sniper', img: 'art/sniper-base-card.webp', price: 0, base: true, short: 'Tir de précision', move: MV, power: 'Tir de précision : prend un adversaire à 2 ou 3 points sur une ligne dégagée, sans bouger.' },
     { id: 'lab-phantom_assassin', set: 'lab', name: 'Assassin', img: 'art/phantom_assassin-base-card.webp', price: 0, base: true, short: 'Marche ombrale', move: MV, power: 'Marche ombrale : traverse les adversaires et prend jusqu’à 2 points. Un allié le bloque.' },
     { id: 'lab-joker', set: 'lab', name: 'Joker', img: 'art/joker-base-card.webp', price: 0, base: true, short: 'Dynamite', move: MV, power: 'Dynamite : lancée sur un adversaire à exactement 2 points, par-dessus ce qui se trouve entre les deux.' },
@@ -250,7 +253,7 @@
     { id: 'lab-basketteur', set: 'lab', name: 'Basketteur n°1', img: 'art/basketteur-base-card.webp', price: 0, reward: 8000, grade: 'Légendaire', short: 'Tir à 3 points', move: MV, power: 'Tir à 3 points : touche un adversaire à exactement 3 points sur une ligne, par-dessus ce qui se trouve entre les deux, sans bouger.' },
     { id: 'lab-white_queen', set: 'lab', name: 'Dame blanche', img: 'art/white_queen-base-card.webp', price: 0, base: true, short: 'Protège ses alliés', move: 'Née d’une promotion : toutes les directions, sur toute la ligne.', power: 'Protège : les alliés collés à elle ne peuvent pas être pris.' }
   ];
-  const PACK = { id: 'xm-pack', name: 'Pack Pères Noël', text: 'Pistolero + furtif', price: 2000, was: 2400, img: 'art/home-noel.webp', gives: ['xm-lasso', 'xm-assassin'] };
+  const PACK = { id: 'xm-pack', name: 'Pack Hiver', text: 'Pingouin + Renard', price: 2000, was: 2400, img: 'art/home-noel.webp', gives: ['xm-lasso', 'xm-assassin'] };
   // paquets de DM vendus plus tard avec Google Play Billing (pas encore branché : aucun achat réel pour l'instant)
   const DM_PACKS = [
     { dm: 100, eur: 0.99 }, { dm: 550, eur: 4.99, tag: 'Populaire' }, { dm: 1200, eur: 9.99, tag: 'Meilleure valeur' },
@@ -299,7 +302,7 @@
     const packOn = DM_SALE && sale.length === 2;
     const card = c => `<article class="hShC${isOwn(c) ? ' got' : ''}" data-open="${c.id}"><span class="pic" ${bg(c.img)}>${tag(c)}</span><b>${c.name}</b><span class="sm">${c.short}</span>${action(c)}</article>`;
     let body;
-    if (tab === 'noel') body = `<div class="hShBan"><div><b>Événement Noël</b><span>Les Pères Noël arrivent</span></div><em id="hCount">${countdown()}</em></div>
+    if (tab === 'noel') body = `<div class="hShBan"><div><b>Événement Hiver</b><span>Le Yéti et sa bande arrivent</span></div><em id="hCount">${countdown()}</em></div>
       ${packOn ? `<article class="hShPack"><span class="pic" ${bg(PACK.img)}><i class="hTag red">-${Math.round(100 * (1 - PACK.price / PACK.was))} %</i></span><div><b>${PACK.name}</b><span class="sm">${PACK.text}</span><span class="sm old">${PACK.was} DM</span><button type="button" class="hBuy" data-buy="xm-pack">${DMI}${PACK.price}</button></div></article>` : ''}
       <div class="hShGrid">${noel.map(card).join('')}</div>`;
     else if (tab === 'dm') body = `<div class="hShBan"><div><b>Recharger des DM</b><span>La monnaie de la boutique</span></div><em>${DMI} ${coinsTxt()}</em></div>
@@ -308,7 +311,7 @@
       <p class="hNote">Les DM ne se gagnent pas en jouant : ils s'achètent. Ils s'utilisent seulement dans le jeu : ils ne s'échangent pas et ne se transforment pas en argent. Les achats seront disponibles à la publication sur Google Play.</p>`;
     else body = `<div class="hShBan off"><div><b>Prochain événement</b><span>Bientôt</span></div></div><div class="hShGrid">${[0, 1, 2, 3].map(() => '<article class="hShC lock"><span class="pic"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg></span><b>???</b><span class="sm"> </span><span class="hOwn">Verrouillé</span></article>').join('')}</div>`;
     shop.innerHTML = `<div class="hShop"><header>${back}<h2>Boutique</h2><button type="button" class="hColBtn" data-col aria-label="Ma collection"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>${DM_SALE ? `<span class="hShCoins">${DMI}${coinsTxt()}</span>` : ''}</header>
-      <nav class="hTabs"><button type="button" data-tab="noel" aria-pressed="${tab === 'noel'}">Noël</button>${DM_SALE ? `<button type="button" data-tab="dm" aria-pressed="${tab === 'dm'}">DM</button>` : ''}<button type="button" data-tab="soon" aria-pressed="${tab === 'soon'}">Bientôt</button></nav>
+      <nav class="hTabs"><button type="button" data-tab="noel" aria-pressed="${tab === 'noel'}">Hiver</button>${DM_SALE ? `<button type="button" data-tab="dm" aria-pressed="${tab === 'dm'}">DM</button>` : ''}<button type="button" data-tab="soon" aria-pressed="${tab === 'soon'}">Bientôt</button></nav>
       <div class="hShBody">${body}</div></div>`;
   }
   function paintCol() {
@@ -319,17 +322,17 @@
     };
     const all = CAT.filter(isOwn).length;
     col.innerHTML = `<div class="hShop"><header>${back}<h2>Ma collection</h2><span class="hShCoins">${all} / ${CAT.length}</span></header>
-      <div class="hShBody">${sec('Noël', 'noel')}${sec('Mode Spécial', 'lab')}<p class="hNote">Touche un personnage pour voir ses déplacements et son pouvoir. Les Pères Noël équipés jouent en mode Spécial, décor Village de Noël.</p></div></div>`;
+      <div class="hShBody">${sec('Hiver', 'noel')}${sec('Mode Spécial', 'lab')}<p class="hNote">Touche un personnage pour voir ses déplacements et son pouvoir. Les personnages d’hiver équipés jouent en mode Spécial, décor Village d’hiver.</p></div></div>`;
   }
   function paintDet(id) {
     const c = byId(id); if (!c) return;
     const s = state(c);
     let act = '';
     if (s === 'sale') act = DM_SALE ? `<button type="button" class="btn primary hBuyL" data-buy="${c.id}">${DMI}Acheter · ${c.price}</button>` : '';
-    else if (s === 'owned') act = `<button type="button" class="btn primary" data-equip="${c.id}">Équiper pour le Spécial (Noël)</button>`;
+    else if (s === 'owned') act = `<button type="button" class="btn primary" data-equip="${c.id}">Équiper pour le Spécial (Hiver)</button>`;
     else if (s === 'equipped') act = `<button type="button" class="btn" data-equip="${c.id}">Retirer de l’équipe</button>`;
     else if (s === 'locked') act = `<p class="hDsub">Se débloque au grade ${c.grade} (${dmFmt(c.reward)} points). Récompense de grade : jamais en vente. Tu as ${dmFmt(P.pts)} points.</p>`;
-    else act = `<p class="hDsub">${c.set === 'lab' ? 'Disponible dans le mode Spécial' : 'Toujours dans ton équipe de Noël (Spécial, décor Village de Noël)'}</p>`;
+    else act = `<p class="hDsub">${c.set === 'lab' ? 'Disponible dans le mode Spécial' : 'Toujours dans ton équipe d’hiver (Spécial, décor Village d’hiver)'}</p>`;
     det.innerHTML = `<div class="card hDet" role="dialog" aria-modal="true"><span class="pic big" ${bg(c.img)}>${tag(c)}</span><h2>${c.name}</h2>
       <p class="hDl"><b>Déplacement</b>${c.move}</p><p class="hDl"><b>Pouvoir</b>${c.power}</p>
       ${c.pere && !isOwn(c) ? (DM_SALE ? `<p class="hDsub">Pas encore à toi · ${c.price} DM (tu as ${coinsTxt()} DM)</p>` : '<p class="hDsub">Bientôt disponible.</p>') : ''}
@@ -351,7 +354,7 @@
     store.set('dama-boutique', [...own]); syncEquip(); repaint();
     toast(`${it.name} : acheté et équipé. Retrouve-le dans ta collection.`);
   }
-  function toggleEquip(id) { equip.has(id) ? equip.delete(id) : equip.add(id); syncEquip(); repaint(); toast(equip.has(id) ? 'Équipé pour le Spécial (Village de Noël).' : 'Retiré : un lutin prendra sa place.'); }
+  function toggleEquip(id) { equip.has(id) ? equip.delete(id) : equip.add(id); syncEquip(); repaint(); toast(equip.has(id) ? 'Équipé pour le Spécial (Village d’hiver).' : 'Retiré : un bonhomme de neige prendra sa place.'); }
   [shop, col, det].forEach(v => v.addEventListener('click', e => {
     if (e.target === v || e.target.closest('[data-close]')) { v.hidden = true; return; }
     if (e.target.closest('[data-testpts]')) { P.pts += 1000; saveP(); paintProfile(); repaint(); toast('+1 000 points de grade (mode test) : ' + dmFmt(P.pts)); return; }
@@ -386,7 +389,7 @@
     grd.innerHTML = `<div class="hShop"><header>${back}<h2>Mes grades</h2></header><div class="hShBody">
       <div class="hGrTop">${medal(I.g, 74)}<div><b>${I.cur.n}${I.next ? ' ' + ROMAN[I.pal] : ''}</b><span>${dmFmt(P.pts)} points${t ? ' · « ' + t + ' »' : ''}</span>
       <i class="hXp big"><u style="width:${Math.round(100 * I.prog)}%"></u></i><span class="sm">${I.next ? `Encore ${dmFmt(I.left)} points pour devenir ${I.next.n}` : 'Grade maximum atteint'}</span></div></div>
-      <p class="hNote">Une victoire contre l'ordinateur rapporte 10 points (facile), 20 (moyen) ou 30 (fort). Les récompenses des grades ne sont jamais vendues en boutique, et les DM ne se gagnent pas en jouant.</p>${rows}</div></div>`;
+      <p class="hNote">Une victoire contre l'ordinateur rapporte 10 points (facile), 20 (moyen) ou 30 (fort). ${DM_SALE ? 'Les récompenses des grades ne sont jamais vendues en boutique, et les DM ne se gagnent pas en jouant.' : 'Les récompenses des grades se gagnent seulement en jouant.'}</p>${rows}</div></div>`;
   }
   grd.addEventListener('click', e => { if (e.target === grd || e.target.closest('[data-close]')) grd.hidden = true; });
   function openGrades() { paintGrades(); grd.hidden = false; }
@@ -400,11 +403,11 @@
   function paintSettings() {
     const px = id => { const b = $(id); return b && !b.hidden ? `<button type="button" class="btn hPx" data-px="${id}">${b.textContent}</button>` : ''; };
     $('#hSetBody').innerHTML =
-      seg('Décor de fête', 'fete', [['1', 'Oui'], ['0', 'Non']]) +
+      seg('Neige sur l’accueil', 'fete', [['1', 'Oui'], ['0', 'Non']]) +
       seg('Prise en arrière', 'back', [['1', 'Oui'], ['0', 'Non']]) +
       seg(S.fmt === '2' ? 'Chrono 15 s (1 contre 1)' : 'Chrono 15 s', 'clock', [['0', 'Non'], ['1', 'Oui']], S.fmt === '2') +
       seg('Ta reine (Spécial)', 'queen', [['black_queen', 'Noire, en bas'], ['white_queen', 'Blanche, en haut']]) +
-      '<div style="margin-top:10px">' + px('#bSnd') + px('#bFollow') + '</div>';
+      '<div style="margin-top:10px">' + px('#bSnd') + '</div>';
   }
   $('#hGear').addEventListener('click', () => { paintSettings(); $('#hSet').hidden = false; });
   $('#hSetOk').addEventListener('click', () => { $('#hSet').hidden = true; });

@@ -486,8 +486,197 @@ function chooseMove(state, depth, randomness = 0, seat = null, keys = null) {
   return best || order[0];
 }
 
+/* Niveaux de l'ordinateur.
+   Facile et Moyen ne calculent pas de coups à l'avance : ils jouent comme une personne, avec des étourderies.
+     soin   : probabilité de vérifier si le coup met un pion en danger (sinon, coup au hasard)
+     cadeau : probabilité de laisser un pion à prendre, quand l'ordinateur ne perd pas
+     avance : ce qui s'ajoute à « cadeau » pour chaque pion d'avance (il se relâche quand il mène)
+     dame   : probabilité d'éviter de faire une dame s'il peut jouer autre chose
+     petit  : probabilité de choisir la plus petite prise quand il a le choix
+   Fort : voir plus bas (il réfléchit à l'avance et il apprend). */
+const AI_LEVELS = {
+  facile: { soin: 0, cadeau: 0.50, avance: 0.25, dame: 0.90, petit: 1 },
+  moyen: { soin: 0.70, cadeau: 0.02, avance: 0.10, dame: 0.20, petit: 0.35 }
+};
+const pickOne = a => a[(Math.random() * a.length) | 0];
+function chooseCasualMove(state, L, seat, keys) {
+  const camp = state.turn, foe = otherPlayer(camp), A = arenaOf(state);
+  let moves = legalMoves(state, camp, seat);
+  if (moves.length < 2) return moves[0] || null;
+  if (moves[0].caps.length) { // prise obligatoire : il ne choisit que laquelle
+    const n = moves.map(m => m.caps.length), few = Math.random() < L.petit, goal = few ? Math.min(...n) : Math.max(...n);
+    return pickOne(moves.filter(m => m.caps.length === goal));
+  }
+  if (Math.random() < L.dame) { // il laisse passer l'occasion de faire une dame
+    const promo = SIDES[camp].promoRow, fresh = new Set(state.players[camp].tokens.filter(t => !t.isPromoted).map(t => t.id));
+    const rest = moves.filter(m => !(fresh.has(m.tokenId) && A.row(m.path[m.path.length - 1]) === promo));
+    if (rest.length) moves = rest;
+  }
+  const lead = state.players[camp].tokens.length - state.players[foe].tokens.length;
+  const gift = lead < 0 ? 0 : Math.min(0.9, L.cadeau + L.avance * lead), x = Math.random();
+  const scored = moves.map(m => {
+    const next = applyMove(state, m), probe = next.turn === foe ? next : { ...next, turn: foe, moved: [] };
+    const danger = legalMoves(probe, foe).reduce((mx, r) => Math.max(mx, r.caps.length), 0);
+    return { m, danger, rep: repPenalty(state, m, keys) };
+  });
+  // Ne pas tourner en rond : on écarte les coups qui ramènent une position déjà vue.
+  const calm = Math.min(...scored.map(s => s.rep)), pool = scored.filter(s => s.rep === calm);
+  if (x < gift) { // un pion laissé à prendre (un seul de préférence : un cadeau trop gros se verrait)
+    const offers = pool.filter(s => s.danger > 0);
+    if (offers.length) { const lo = Math.min(...offers.map(s => s.danger)); return pickOne(offers.filter(s => s.danger === lo)).m; }
+  } else if (Math.random() < L.soin) {
+    const lo = Math.min(...pool.map(s => s.danger));
+    return pickOne(pool.filter(s => s.danger === lo)).m;
+  }
+  return pickOne(pool).m;
+}
+/* ---------- Niveau Fort : il réfléchit à l'avance et il apprend ----------
+   1. Il cherche plusieurs coups à l'avance, en 1 contre 1 comme en équipe (les deux joueurs d'un camp sont pris en compte).
+   2. Il a 10 crans. Il monte d'un cran à chaque défaite et redescend d'un cran après 3 victoires de suite.
+   3. Il se souvient (sur le téléphone seulement) :
+        h : ce que le joueur a joué dans chaque position (ses habitudes) ; il prépare ses coups en fonction
+        l : ses propres coups dans les parties perdues ; il les évite la fois suivante (999 = coup dont il a prouvé qu'il perd)
+        b : après une défaite, il revoit la partie depuis la fin, trouve où il s'est trompé et retient le bon coup. */
+const FORT_START = 3, FORT_MAX = 10, HABITS_MAX = 700, LOSSES_MAX = 600, FIXES_MAX = 300, PROVEN = 999;
+//              cran :       1     2     3     4     5     6    7    8    9    10
+const FORT_PLY = { 1: [0,    1,    2,    3,    4,    5,    6,   8,   10,  12,  18],
+                   2: [0,    1,    2,    3,    4,    5,    6,   7,   8,   10,  14] };
+const FORT_MS = [0, 200, 250, 300, 350, 400, 450, 550, 700, 850, 1000], FORT_SLIP = [0, 0.30, 0.18, 0.10, 0.05, 0.02, 0, 0, 0, 0, 0];
+const WIN = 100000, TYPE_CODE = new Map(TOKEN_TYPES.map((t, i) => [t, i]));
+
+// Clé courte d'une position (plus rapide que positionKey).
+function quickKey(s) {
+  let k = (s.turn === 'player1' ? 'b' : 'o') + (s.mode === 'evolutif' ? 'e' : 'c') + (s.noBack ? 'n' : '') + (s.window < 2 ? s.window : '') + s.moved.join('') + '.';
+  for (const pid of PLAYER_IDS) {
+    const a = [];
+    for (const t of s.players[pid].tokens) a.push(String.fromCharCode(200 + t.position + 50 * (t.isPromoted ? 1 : 0) + 100 * TYPE_CODE.get(t.type) + 2000 * t.seat + (t.type === 'grand_maitre' ? 6000 * (1 + (t.rewinds ?? REWINDS)) : 0)));
+    k += a.sort().join('') + '/';
+  }
+  return k;
+}
+const moveSig = m => m.path.join('-') + (m.shot ? '!' : '') + (m.caps.length ? 'x' + m.caps.join('.') : '');
+
+// Alpha-bêta avec table des positions déjà vues. Un « demi-coup » = le coup d'UN joueur ; en équipe le camp ne change pas toujours après un coup.
+function makeSearch(deadline) {
+  const table = new Map(); let nodes = 0;
+  function search(s, depth, alpha, beta, ply) {
+    if ((++nodes & 127) === 0 && Date.now() > deadline) throw search;
+    if (!s.players[s.turn].tokens.length) return -WIN + ply;
+    if (!s.players[otherPlayer(s.turn)].tokens.length) return WIN - ply;
+    const seat = s.arena === 1 ? 0 : Math.min(...pendingSeats(s)), moves = legalMoves(s, s.turn, seat);
+    if (!moves.length) {
+      if (s.arena === 1) return -WIN + ply;
+      const n = huff(s, seat).state; return n.turn === s.turn ? search(n, depth, alpha, beta, ply + 1) : -search(n, depth, -beta, -alpha, ply + 1);
+    }
+    if ((depth <= 0 && !moves[0].caps.length) || depth < -10) return evaluate(s, s.turn);
+    const key = quickKey(s), seen = table.get(key), a0 = alpha;
+    if (seen && seen.d >= depth && depth > 0) { if (seen.f === 0) return seen.v; if (seen.f === 1 && seen.v >= beta) return seen.v; if (seen.f === 2 && seen.v <= alpha) return seen.v; }
+    if (moves.length > 1) { const first = seen && seen.m; moves.sort((x, y) => (moveSig(y) === first) - (moveSig(x) === first) || y.caps.length - x.caps.length); }
+    let best = -Infinity, bm = null;
+    for (const m of moves) {
+      const n = applyMove(s, m), v = n.turn === s.turn ? search(n, depth - 1, alpha, beta, ply + 1) : -search(n, depth - 1, -beta, -alpha, ply + 1);
+      if (v > best) { best = v; bm = m; }
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
+    }
+    if (depth > 0) table.set(key, { d: depth, v: best, f: best >= beta ? 1 : best <= a0 ? 2 : 0, m: moveSig(bm) });
+    return best;
+  }
+  search.nodes = () => nodes;
+  return search;
+}
+
+function newMemory() { return { v: 1, rank: {}, run: {}, last: {}, games: 0, h: {}, l: {}, b: {} }; }
+const rankOf = (mem, boards) => Math.max(1, Math.min(FORT_MAX, (mem && mem.rank && mem.rank[boards]) || FORT_START));
+function trim(o, max) { const k = Object.keys(o); for (let i = 0; i < k.length - max; i++) delete o[k[i]]; } // les plus anciens d'abord
+// Le joueur vient de jouer `m` depuis la position `s` : on note son habitude.
+function rememberMove(mem, s, m) {
+  const k = quickKey(s), e = mem.h[k] || {}, g = moveSig(m); delete mem.h[k];
+  e[g] = Math.min(9, (e[g] || 0) + 1); mem.h[k] = e; trim(mem.h, HABITS_MAX);
+}
+// Fin de partie : `after` = positions obtenues après chacun des coups de l'ordinateur, dans l'ordre.
+function learnGame(mem, boards, after, lost) {
+  const n = after.length, r = rankOf(mem, boards); mem.games++;
+  after.forEach((k, i) => {
+    const w = 25 + 25 * (i + 1) / n, old = mem.l[k] || 0; if (old >= PROVEN) return;
+    const now = lost ? Math.min(400, old + w) : old - w * 0.6;
+    delete mem.l[k]; if (now > 1) mem.l[k] = Math.round(now);
+  });
+  trim(mem.l, LOSSES_MAX);
+  const run = lost ? 0 : (mem.run[boards] || 0) + 1; // victoires de suite de l'ordinateur
+  mem.rank[boards] = lost ? Math.min(FORT_MAX, r + 1) : run >= 3 ? Math.max(1, r - 1) : r;
+  mem.run[boards] = run >= 3 ? 0 : run; mem.last[boards] = lost ? 'perdu' : 'gagné';
+  return { before: r, now: mem.rank[boards] };
+}
+
+// Note chaque coup possible en cherchant de plus en plus loin, jusqu'à `ply` demi-coups ou jusqu'à la fin du temps. Le meilleur est en tête.
+function scoreMoves(state, moves, ply, ms, count = null) {
+  const search = makeSearch(Date.now() + ms);
+  let list = moves.map(m => ({ m, n: applyMove(state, m), v: 0 })).sort(() => Math.random() - 0.5);
+  try {
+    for (let d = 1; d <= ply; d++) {
+      const next = list.map(x => ({ ...x, v: x.n.turn === state.turn ? search(x.n, d - 1, -Infinity, Infinity, 1) : -search(x.n, d - 1, -Infinity, Infinity, 1) }));
+      list = next.sort((a, b) => b.v - a.v);
+      if (list[0].v > WIN / 2 || list.every(x => x.v < -WIN / 2)) break; // gagné ou perdu : inutile de chercher plus loin
+    }
+  } catch (e) { if (e !== search) throw e; } // temps écoulé : on garde la dernière profondeur terminée
+  if (count) count.nodes = search.nodes();
+  return list;
+}
+function chooseStrongMove(state, seat = null, keys = null, mem = null, opt = {}) {
+  const st = state.arena === 1 ? 0 : seat, moves = legalMoves(state, state.turn, st);
+  if (moves.length < 2) return moves[0] || null;
+  const cran = opt.rank || rankOf(mem, state.arena), foe = otherPlayer(state.turn), ply = FORT_PLY[state.arena === 1 ? 1 : 2][cran];
+  const known = mem && mem.b[quickKey(state) + st], fix = known && moves.find(m => moveSig(m) === known); // position où il s'était trompé : il joue la correction
+  if (fix && (mem.l[quickKey(applyMove(state, fix))] || 0) < 60 && !repPenalty(state, fix, keys)) return fix;
+  const list = scoreMoves(state, moves, ply, opt.ms || FORT_MS[cran], opt.info);
+  for (const x of list) {
+    x.s = x.v - repPenalty(state, x.m, keys);
+    if (!mem) continue;
+    const bad = mem.l[quickKey(x.n)] || 0;
+    x.s -= bad >= PROVEN && x.v < WIN / 2 ? WIN / 4 : bad;    // ce coup l'a déjà fait perdre
+    if (Math.abs(x.v) > WIN / 2) continue;
+    const hab = x.n.turn === foe && mem.h[quickKey(x.n)];     // ce que ce joueur répond d'habitude ici
+    if (hab) {
+      const rep = legalMoves(x.n, foe, x.n.arena === 1 ? 0 : Math.min(...pendingSeats(x.n))); let sum = 0, tot = 0;
+      const quick = makeSearch(Date.now() + 60);
+      try { for (const r of rep) { const c = hab[moveSig(r)]; if (!c) continue; const q = applyMove(x.n, r), v = q.turn === state.turn ? quick(q, 3, -Infinity, Infinity, 2) : -quick(q, 3, -Infinity, Infinity, 2); sum += c * Math.max(-600, Math.min(600, v)); tot += c; } }
+      catch (e) { if (e !== quick) throw e; tot = 0; }
+      if (tot) { const w = Math.min(0.5, 0.17 * tot); x.s = (1 - w) * x.s + w * (sum / tot); }
+    }
+  }
+  list.sort((a, b) => b.s - a.s);
+  const near = list.filter(x => x.s > list[0].s - 60);
+  if (near.length > 1 && Math.random() < FORT_SLIP[cran]) return near[1 + ((Math.random() * (near.length - 1)) | 0)].m; // petite étourderie des premiers crans
+  return list[0].m;
+}
+// Après une victoire, il retient ses premiers coups pour les rejouer (tant qu'ils marchent).
+function keepLine(mem, played, n = 7) {
+  for (const p of played.slice(0, n)) { const q = quickKey(p.s) + (p.s.arena === 1 ? 0 : p.seat); if (!mem.b[q]) mem.b[q] = p.sig; }
+  trim(mem.b, FIXES_MAX);
+}
+// Après une défaite, l'ordinateur revoit sa partie en partant de la fin. played : [{ s: position avant son coup, seat, sig }].
+// Il cherche le dernier moment où un autre coup le sauvait, le retient (b) et marque comme perdants les coups qui menaient au piège (l = 999).
+function studyLoss(mem, played, msPerMove = 300, limit = 14) {
+  for (let i = played.length - 1, k = 0; i >= 0 && k < limit; i--, k++) {
+    const { s, seat, sig } = played[i], st = s.arena === 1 ? 0 : seat, moves = legalMoves(s, s.turn, st); if (!moves.length) continue;
+    const list = scoreMoves(s, moves, 24, msPerMove), mine = list.find(x => moveSig(x.m) === sig); if (!mine) continue;
+    const doom = x => x.v < -WIN / 2 || (mem.l[quickKey(x.n)] || 0) >= PROVEN;
+    for (const x of list) if (x.v < -WIN / 2) mem.l[quickKey(x.n)] = PROVEN;
+    if (list.every(doom)) { mem.l[quickKey(mine.n)] = PROVEN; if (i > 0) { const p = played[i - 1], pm = legalMoves(p.s, p.s.turn, p.s.arena === 1 ? 0 : p.seat).find(m => moveSig(m) === p.sig); if (pm) mem.l[quickKey(applyMove(p.s, pm))] = PROVEN; } continue; } // position déjà perdue : l'erreur est plus tôt
+    const best = list.find(x => !doom(x));
+    if (doom(mine) || best.v - mine.v > 80) { const q = quickKey(s) + st; delete mem.b[q]; mem.b[q] = moveSig(best.m); trim(mem.b, FIXES_MAX); trim(mem.l, LOSSES_MAX); return i; }
+  }
+  trim(mem.l, LOSSES_MAX); return -1;
+}
+// Le coup de l'ordinateur selon le niveau choisi par le joueur. mem : mémoire du niveau Fort.
+function chooseLevelMove(state, level, seat = null, keys = null, mem = null, opt = {}) {
+  return level === 'fort' ? chooseStrongMove(state, seat, keys, mem, opt) : chooseCasualMove(state, AI_LEVELS[level] || AI_LEVELS.moyen, seat, keys);
+}
+
 if (typeof module !== 'undefined') {
   module.exports = { REWINDS, attackedBy, makeArena, ARENAS, COLS, ROWS, N, nid, col, row, LINES, RAYS, PLAYER_IDS, SIDES, otherPlayer, ORIGINAL_TYPES, TOKEN_TYPES, DEFAULT_LOADOUT, LAB_LOADOUT, QUEEN_TYPES, DEFAULT_QUEENS, CONFIG, SPECIAL_RULES, PROFILE_RULES, QUEEN_RULES, protectedNodes,
     createState, createLabState, customState, occupancy, profileFor, captureSeqs, powerCaptures, simpleMoves, legalMoves, applyMove, huff, huffTarget, blockedSeats, pendingSeats, seatsAlive,
-    endWindow, setLevel, positionKey, gameResult, evaluate, negamax, chooseTeamMove, chooseMove };
+    endWindow, setLevel, positionKey, gameResult, evaluate, negamax, chooseTeamMove, chooseMove, AI_LEVELS, chooseLevelMove,
+    FORT_START, FORT_MAX, quickKey, moveSig, newMemory, rankOf, rememberMove, learnGame, chooseStrongMove, scoreMoves, studyLoss, keepLine };
 }
